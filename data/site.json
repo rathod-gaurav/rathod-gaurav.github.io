@@ -17,23 +17,23 @@
       "title": "About",
       "visible": true,
       "name": "Gaurav Rathod",
-      "photo": "assets/img/profile.svg",
+      "photo": "assets/uploads/gaurav-s-photo-website.jpg",
       "paragraphs": [
-        "Hello! I'm Gaurav. <em>Write a short introduction here: your current position, where you study or work, and what you are working on.</em>",
-        "My work spans areas such as metal additive manufacturing, finite element methods and scientific computing. <em>Edit this paragraph from the admin page.</em>",
-        "<b>Research Interests:</b> Computational Mechanics, Phase-field Modelling, High Performance Computing"
+        "Hello! I'm Gaurav. I am a second-year graduate student at the Department of Mechanical Engineering, University of Wisconsin, Madison. My advisor is Professor <a href = https://engineering.wisc.edu/directory/profile/shiva-rudraraju/>Shiva Rudraraju</a>. And <a href = https://compphys.me.wisc.edu/>here</a> is our lab website.\n",
+        "My work spans areas such as microstructure modeling in metal additive manufacturing, finite element methods and scientific computing.",
+        "<b>Research Interests:</b> Computational Multiphysics, Phase-field Modelling, High Performance Computing"
       ],
       "links": [
         {
           "label": "Email",
-          "url": "mailto:you@example.com"
+          "url": "mailto:rathod.gauravvinod2@gmail.com"
         },
         {
           "label": "GitHub",
           "url": "https://github.com/rathod-gaurav"
         },
         {
-          "label": "Resume",
+          "label": "CV",
           "url": "#"
         },
         {
@@ -42,7 +42,7 @@
         },
         {
           "label": "LinkedIn",
-          "url": "#"
+          "url": "https://linkedin.com/in/rathod-gaurav"
         }
       ]
     },
@@ -54,19 +54,14 @@
       "showTitle": false,
       "items": [
         {
-          "image": "assets/img/logos/placeholder.svg",
-          "line1": "Current Position",
-          "line2": "20XX - Present"
+          "image": "assets/uploads/uw-logo-vertical-color-web-digital.svg",
+          "line1": "Graduate Degree (PhD) - Mechanical Engineering",
+          "line2": "2026 - ? (maybe when)"
         },
         {
-          "image": "assets/img/logos/placeholder.svg",
-          "line1": "Graduate Degree",
-          "line2": "20XX - 20XX"
-        },
-        {
-          "image": "assets/img/logos/placeholder.svg",
-          "line1": "B.Tech",
-          "line2": "2020 - 20XX"
+          "image": "assets/uploads/iitblogo.webp",
+          "line1": "B.Tech - Aerospace Engineering",
+          "line2": "2020 - 2024"
         }
       ]
     },
@@ -78,11 +73,23 @@
       "items": [
         {
           "date": "Dec 2026",
-          "text": "Launched my new website with <a href=\"notes.html\">technical notes</a>!"
+          "text": "Launched my new website with <a href=\"notes.html\">notes</a>!"
         },
         {
-          "date": "Mon 20XX",
-          "text": "Add a news item from the admin page."
+          "date": "Jan 2026",
+          "text": "New Position - Graduate Research Assistant at <a href=https://compphys.me.wisc.edu/>CMMG Lab</a>, UW Madison"
+        },
+        {
+          "date": "July 2024",
+          "text": "New position - Associate Product Manager at <a href=https://www.idfy.com/>IDfy</a>, Mumbai"
+        },
+        {
+          "date": "May 2024",
+          "text": "Graduated from <a href=https://www.iitb.ac.in/>IIT Bombay</a> with B.Tech in Aerospace Engineering with Honors"
+        },
+        {
+          "date": "July 2023",
+          "text": "Completed summer internship as a Manufacturing Engineer at <a href = https://www.gulfstream.com/en/>Gulfstream Aerospace</a>, Savannah, GA, USA"
         }
       ]
     },
@@ -111,10 +118,35 @@
       ]
     },
     {
-      "id": "research",
+      "id": "projects",
       "type": "entries",
       "title": "Research",
       "visible": true,
+      "items": [
+        {
+          "title": "Stochastic Dynamics of Vortex-Acoustic Lock-In (Bachelor's Thesis)",
+          "url": "",
+          "image": "assets/uploads/btp-image.png",
+          "hoverImage": "",
+          "authors": "",
+          "venue": "<em>Guide: <a href=https://www.aero.iitb.ac.in/~vineeth/index.html>Prof. Vineeth Nair</a>, Acoustics & Flow Diagnostics Laboratory, IIT Bombay</em>",
+          "links": [
+            {
+              "label": "PDF Report",
+              "url": "https://drive.google.com/file/d/1C1p9PyVZoGud-Dbr55yhGKn7-fQaCoxD/view?usp=sharing"
+            }
+          ],
+          "bibtex": "",
+          "description": "This thesis project aims to investigate the phenomenon of vortex-acoustic lock-in in the presence of additive Gaussian white noise. The study utilizes a lower-order model proposed by Matveev and Culick (2003) to gain insights into the dynamics of this phenomenon. The focus is on analyzing the probability density functions (PDFs) for vortex circulation density, vortex shedding time periods, and phase instants within the framework of Fokker-Planck equations.",
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "type": "entries",
+      "title": "Key Technical Projects",
+      "visible": false,
       "items": [
         {
           "title": "Research project title",
@@ -131,30 +163,6 @@
           ],
           "bibtex": "",
           "description": "Describe the research project in two or three sentences."
-        }
-      ]
-    },
-    {
-      "id": "projects",
-      "type": "entries",
-      "title": "Key Technical Projects",
-      "visible": true,
-      "items": [
-        {
-          "title": "Project title",
-          "url": "",
-          "image": "assets/img/cards/high-performance-computing.svg",
-          "hoverImage": "",
-          "authors": "",
-          "venue": "<em>Course / Competition</em>",
-          "links": [
-            {
-              "label": "Code",
-              "url": "#"
-            }
-          ],
-          "bibtex": "",
-          "description": "Describe the project in two or three sentences."
         }
       ]
     }
