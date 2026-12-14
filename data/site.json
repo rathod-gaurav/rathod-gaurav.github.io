@@ -1,0 +1,162 @@
+{
+  "siteTitle": "Gaurav Rathod",
+  "nav": [
+    {
+      "label": "Main",
+      "href": "index.html"
+    },
+    {
+      "label": "Notes",
+      "href": "notes.html"
+    }
+  ],
+  "sections": [
+    {
+      "id": "about",
+      "type": "profile",
+      "title": "About",
+      "visible": true,
+      "name": "Gaurav Rathod",
+      "photo": "assets/img/profile.svg",
+      "paragraphs": [
+        "Hello! I'm Gaurav. <em>Write a short introduction here: your current position, where you study or work, and what you are working on.</em>",
+        "My work spans areas such as metal additive manufacturing, finite element methods and scientific computing. <em>Edit this paragraph from the admin page.</em>",
+        "<b>Research Interests:</b> Computational Mechanics, Phase-field Modelling, High Performance Computing"
+      ],
+      "links": [
+        {
+          "label": "Email",
+          "url": "mailto:you@example.com"
+        },
+        {
+          "label": "GitHub",
+          "url": "https://github.com/rathod-gaurav"
+        },
+        {
+          "label": "Resume",
+          "url": "#"
+        },
+        {
+          "label": "Google Scholar",
+          "url": "#"
+        },
+        {
+          "label": "LinkedIn",
+          "url": "#"
+        }
+      ]
+    },
+    {
+      "id": "affiliations",
+      "type": "affiliations",
+      "title": "Affiliations",
+      "visible": true,
+      "showTitle": false,
+      "items": [
+        {
+          "image": "assets/img/logos/placeholder.svg",
+          "line1": "Current Position",
+          "line2": "20XX - Present"
+        },
+        {
+          "image": "assets/img/logos/placeholder.svg",
+          "line1": "Graduate Degree",
+          "line2": "20XX - 20XX"
+        },
+        {
+          "image": "assets/img/logos/placeholder.svg",
+          "line1": "B.Tech",
+          "line2": "2020 - 20XX"
+        }
+      ]
+    },
+    {
+      "id": "news",
+      "type": "news",
+      "title": "News",
+      "visible": true,
+      "items": [
+        {
+          "date": "Dec 2026",
+          "text": "Launched my new website with <a href=\"notes.html\">technical notes</a>!"
+        },
+        {
+          "date": "Mon 20XX",
+          "text": "Add a news item from the admin page."
+        }
+      ]
+    },
+    {
+      "id": "publications",
+      "type": "entries",
+      "title": "Publications",
+      "visible": false,
+      "items": [
+        {
+          "title": "Paper title goes here",
+          "url": "",
+          "image": "",
+          "hoverImage": "",
+          "authors": "Author One, <b>Gaurav Rathod</b>, Author Three",
+          "venue": "<em>Conference or Journal, Year</em>",
+          "links": [
+            {
+              "label": "Paper",
+              "url": "#"
+            }
+          ],
+          "bibtex": "@article{key,\n  title={...},\n  author={...},\n  year={20XX}\n}",
+          "description": "One-line summary of the paper."
+        }
+      ]
+    },
+    {
+      "id": "research",
+      "type": "entries",
+      "title": "Research",
+      "visible": true,
+      "items": [
+        {
+          "title": "Research project title",
+          "url": "",
+          "image": "assets/img/cards/metal-additive-manufacturing.svg",
+          "hoverImage": "",
+          "authors": "",
+          "venue": "<em>Advisor: Prof. Name</em>",
+          "links": [
+            {
+              "label": "Code",
+              "url": "#"
+            }
+          ],
+          "bibtex": "",
+          "description": "Describe the research project in two or three sentences."
+        }
+      ]
+    },
+    {
+      "id": "projects",
+      "type": "entries",
+      "title": "Key Technical Projects",
+      "visible": true,
+      "items": [
+        {
+          "title": "Project title",
+          "url": "",
+          "image": "assets/img/cards/high-performance-computing.svg",
+          "hoverImage": "",
+          "authors": "",
+          "venue": "<em>Course / Competition</em>",
+          "links": [
+            {
+              "label": "Code",
+              "url": "#"
+            }
+          ],
+          "bibtex": "",
+          "description": "Describe the project in two or three sentences."
+        }
+      ]
+    }
+  ]
+}

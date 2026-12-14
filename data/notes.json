@@ -1,0 +1,110 @@
+{
+  "cards": [
+    {
+      "id": "metal-additive-manufacturing",
+      "title": "Metal Additive Manufacturing",
+      "subtitle": "Melt pools, phase change and microstructure",
+      "image": "assets/img/cards/metal-additive-manufacturing.svg",
+      "visible": true,
+      "topics": [
+        {
+          "id": "stefan-problem",
+          "title": "Stefan Problem",
+          "summary": "Moving-boundary problems for melting and solidification.",
+          "tex": "notes/metal-additive-manufacturing/stefan-problem/main.tex",
+          "visible": true,
+          "children": []
+        },
+        {
+          "id": "allen-cahn",
+          "title": "Allen-Cahn",
+          "summary": "Phase-field model for non-conserved order parameters.",
+          "tex": "notes/metal-additive-manufacturing/allen-cahn/main.tex",
+          "visible": true,
+          "children": []
+        },
+        {
+          "id": "cahn-hilliard",
+          "title": "Cahn-Hilliard",
+          "summary": "Phase separation with a conserved order parameter.",
+          "tex": "notes/metal-additive-manufacturing/cahn-hilliard/main.tex",
+          "visible": true,
+          "children": []
+        },
+        {
+          "id": "solidification",
+          "title": "Solidification",
+          "summary": "Nucleation, growth and microstructure formation.",
+          "tex": "notes/metal-additive-manufacturing/solidification/main.tex",
+          "visible": true,
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "finite-element-methods",
+      "title": "Finite Element Methods",
+      "subtitle": "Discretising PDEs on meshes",
+      "image": "assets/img/cards/finite-element-methods.svg",
+      "visible": true,
+      "topics": [
+        {
+          "id": "linear-fem",
+          "title": "Linear FEM",
+          "summary": "Weak forms, shape functions and assembly.",
+          "tex": "notes/finite-element-methods/linear-fem/main.tex",
+          "visible": true,
+          "children": []
+        },
+        {
+          "id": "nonlinear-fem",
+          "title": "Nonlinear FEM",
+          "summary": "Newton\u2013Raphson, large deformation and material nonlinearity.",
+          "tex": "notes/finite-element-methods/nonlinear-fem/main.tex",
+          "visible": true,
+          "children": []
+        }
+      ]
+    },
+    {
+      "id": "continuum-mechanics",
+      "title": "Continuum Mechanics",
+      "subtitle": "Kinematics, stress and balance laws",
+      "image": "assets/img/cards/continuum-mechanics.svg",
+      "visible": true,
+      "topics": []
+    },
+    {
+      "id": "reinforcement-learning",
+      "title": "Reinforcement Learning",
+      "subtitle": "Agents, rewards and policies",
+      "image": "assets/img/cards/reinforcement-learning.svg",
+      "visible": true,
+      "topics": []
+    },
+    {
+      "id": "high-performance-computing",
+      "title": "High Performance Computing",
+      "subtitle": "Parallelism, MPI and GPUs",
+      "image": "assets/img/cards/high-performance-computing.svg",
+      "visible": true,
+      "topics": []
+    },
+    {
+      "id": "stochastic-calculus",
+      "title": "Stochastic Calculus",
+      "subtitle": "Brownian motion and It\u00f4 integrals",
+      "image": "assets/img/cards/stochastic-calculus.svg",
+      "visible": true,
+      "topics": []
+    },
+    {
+      "id": "neuroscience",
+      "title": "Neuroscience",
+      "subtitle": "Neurons, networks and computation",
+      "image": "assets/img/cards/neuroscience.svg",
+      "visible": true,
+      "topics": []
+    }
+  ]
+}

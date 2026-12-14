@@ -1,0 +1,72 @@
+# rathod-gaurav.github.io
+
+Personal website of Gaurav Rathod: https://rathod-gaurav.github.io
+
+## Credits
+
+The design is adapted from the website template of
+**[Sai Aneesh Suryadevara](https://github.com/sai-aneesh/sai-aneesh.github.io)**, which in turn credits
+[Xuxin Cheng](https://chengxuxin.github.io), [Leonid Keselman](https://leonidk.com) and
+**[Jon Barron](https://jonbarron.info)** (the original template), and is built on
+[Jekyll Now](https://github.com/barryclark/jekyll-now) by Barry Clark (MIT License, see `LICENSE`).
+Math is typeset with [MathJax](https://www.mathjax.org/).
+
+## How the site works
+
+A static site with no build step (`.nojekyll`): GitHub Pages serves the files as they are, and the
+pages render themselves from JSON data.
+
+| Path | What it is |
+| --- | --- |
+| `index.html` | **Main** tab, rendered from `data/site.json` |
+| `notes.html` | **Notes** tab: cards → topics → subtopics, from `data/notes.json` |
+| `notes/<card>/<topic>/main.tex` | The LaTeX source for each topic page (figures sit next to it) |
+| `admin/` | The admin editor |
+| `assets/js/latex.js` | LaTeX → HTML converter (MathJax typesets the math) |
+
+### Notes pages
+
+* `notes.html` shows one card per top-level heading (image, heading, subheading).
+* `notes.html?p=<card>` lists the card's topics as boxes.
+* `notes.html?p=<card>/<topic>[/<subtopic>...]` renders that topic's `.tex` file. Every topic page has the
+  same layout: breadcrumb, the `\section`s of the file as a legend on the left (with a filter box), and
+  the content, with subtopic boxes underneath.
+* The search bar in the navbar (press `/`) searches every card, topic and section of every `.tex` file.
+
+**Supported LaTeX:** sectioning, `$..$`, `\[..\]`, `equation`/`align`/`gather`/... (with `\label`, `\eqref`),
+`\newcommand`, `\def`, `\DeclareMathOperator`, `itemize`/`enumerate`/`description`, theorem-like
+environments (`theorem`, `lemma`, `definition`, `proof`, `\newtheorem`...), `figure` + `\includegraphics`
++ `\caption`, `table`/`tabular`, `verbatim`/`lstlisting`, `\footnote`, `\cite` + `thebibliography`,
+`\href`, `\url`, `\textbf`, `\emph`, ... TikZ is not rendered: export diagrams as images. Browsers can't
+display PDF figures, so export figures as PNG/JPG/SVG (`\includegraphics{fig.pdf}` loads `fig.png`).
+
+## Admin
+
+Open **https://rathod-gaurav.github.io/admin/**.
+
+GitHub Pages can't run a server, so the admin "login" is a GitHub token. Every change you make is held as
+a draft in your browser, and **Publish** saves everything as one commit to this repository. GitHub Pages
+then redeploys the site, which takes about a minute.
+
+1. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new):
+   *Repository access* → **Only select repositories** → `rathod-gaurav.github.io`;
+   *Permissions* → **Contents: Read and write**. Choose an expiry you're comfortable with.
+2. Paste it on the admin page (tick *Remember me* on your own devices only).
+
+What you can do there:
+
+* **Main page:** edit each section (text, images, links, news, entries), reorder, add or delete sections,
+  and **Archive** a section (or a single entry) to hide it without deleting it. *Publications* starts archived.
+* **Notes:** add / edit / archive / delete / reorder cards; add topics and subtopics; upload or replace a
+  topic's `.tex` file; edit LaTeX in the browser with a live preview; upload figures.
+* **Settings:** site title, navbar tabs, and download the JSON files as a backup.
+
+Anyone can open `/admin/`, but without a token that can write to this repository nobody can change anything.
+
+## Local preview
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000.

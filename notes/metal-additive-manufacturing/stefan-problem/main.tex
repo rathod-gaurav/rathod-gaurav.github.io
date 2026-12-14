@@ -1,0 +1,84 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm,graphicx,hyperref}
+\newtheorem{theorem}{Theorem}
+\newtheorem{definition}{Definition}
+\newcommand{\T}{\mathcal{T}}
+\DeclareMathOperator{\sgn}{sgn}
+
+\title{The Stefan Problem}
+\author{Gaurav Rathod}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% This is a sample note. Replace this file from the admin page.
+\begin{abstract}
+A short introduction to moving-boundary problems for melting and solidification,
+which sit at the core of melt-pool models in metal additive manufacturing.
+\end{abstract}
+
+\section{Introduction}
+The \emph{Stefan problem} describes heat conduction in a medium that undergoes a
+phase change. The interface between the solid and the liquid, $s(t)$, is not known in
+advance --- it is part of the solution. See Section~\ref{sec:formulation} and
+Equation~\eqref{eq:stefan}.
+
+\section{Formulation}\label{sec:formulation}
+Consider a one-dimensional slab $0 < x < \infty$ with temperature $\T(x,t)$.
+
+\subsection{Governing equations}
+In each phase the temperature satisfies the heat equation
+\begin{equation}\label{eq:heat}
+  \frac{\partial \T}{\partial t} = \alpha \frac{\partial^2 \T}{\partial x^2}, \qquad 0 < x < s(t).
+\end{equation}
+
+\subsection{Interface (Stefan) condition}
+Energy balance at the moving front gives
+\begin{equation}\label{eq:stefan}
+  \rho L \frac{ds}{dt} = -k \left.\frac{\partial \T}{\partial x}\right|_{x = s(t)^-}.
+\end{equation}
+
+\begin{definition}[Stefan number]
+The ratio of sensible to latent heat,
+\[ \mathrm{St} = \frac{c_p \, \Delta T}{L}. \]
+\end{definition}
+
+\section{Similarity Solution}
+\begin{theorem}[Neumann]
+The one-phase problem admits a solution $s(t) = 2\lambda\sqrt{\alpha t}$ where $\lambda$ solves
+$\lambda e^{\lambda^2}\operatorname{erf}(\lambda) = \mathrm{St}/\sqrt{\pi}$.
+\end{theorem}
+\begin{proof}
+Substitute $\eta = x / (2\sqrt{\alpha t})$ and use~\eqref{eq:stefan}.
+\end{proof}
+
+Key assumptions:
+\begin{itemize}
+  \item constant thermophysical properties;
+  \item a sharp interface at the melting temperature $T_m$;
+  \item no convection in the melt\footnote{Marangoni flow is ignored here.}.
+\end{itemize}
+
+\begin{table}[h]
+\centering
+\caption{Typical values for Ti-6Al-4V.}
+\begin{tabular}{l c r}
+\textbf{Property} & \textbf{Symbol} & \textbf{Value} \\
+\hline
+Latent heat & $L$ & $2.9\times10^{5}$ J/kg \\
+Melting temperature & $T_m$ & 1928 K \\
+\end{tabular}
+\end{table}
+
+\section{Numerical Notes}
+Use the enthalpy method to avoid tracking the front explicitly, e.g.\ in Python:
+\begin{verbatim}
+H = rho * (cp * T + L * phi)   # enthalpy
+\end{verbatim}
+For more, see \href{https://en.wikipedia.org/wiki/Stefan_problem}{Wikipedia} and \cite{crank}.
+
+\begin{thebibliography}{9}
+\bibitem{crank} J. Crank, \textit{Free and Moving Boundary Problems}, Oxford, 1984.
+\end{thebibliography}
+\end{document}
