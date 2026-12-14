@@ -4,11 +4,7 @@ Personal website of Gaurav Rathod: https://rathod-gaurav.github.io
 
 ## Credits
 
-The design is adapted from the website template of
-**[Sai Aneesh Suryadevara](https://github.com/sai-aneesh/sai-aneesh.github.io)**, which in turn credits
-[Xuxin Cheng](https://chengxuxin.github.io), [Leonid Keselman](https://leonidk.com) and
-**[Jon Barron](https://jonbarron.info)** (the original template), and is built on
-[Jekyll Now](https://github.com/barryclark/jekyll-now) by Barry Clark (MIT License, see `LICENSE`).
+The design is based on the website template by **[Jon Barron](https://jonbarron.info)**.
 Math is typeset with [MathJax](https://www.mathjax.org/).
 
 ## How the site works
@@ -31,7 +27,7 @@ pages render themselves from JSON data.
 * `notes.html?p=<card>/<topic>[/<subtopic>...]` renders that topic's `.tex` file. Every topic page has the
   same layout: breadcrumb, the `\section`s of the file as a legend on the left (with a filter box), and
   the content, with subtopic boxes underneath.
-* The search bar in the navbar (press `/`) searches every card, topic and section of every `.tex` file.
+* The search bar in the navbar of the Notes tab (press `/`) searches every card, topic and section of every `.tex` file.
 
 **Supported LaTeX:** sectioning, `$..$`, `\[..\]`, `equation`/`align`/`gather`/... (with `\label`, `\eqref`),
 `\newcommand`, `\def`, `\DeclareMathOperator`, `itemize`/`enumerate`/`description`, theorem-like

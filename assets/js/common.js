@@ -32,20 +32,21 @@
     const nav = document.getElementById("navbar");
     if (!nav) return;
     const items = (site.nav || []).filter((n) => n.visible !== false);
+    const showSearch = active === "notes.html"; // the search bar lives on the Notes tab only
     nav.innerHTML = `
       <div class="nav-container">
         <a class="navbar-brand" href="${url("index.html")}">${esc(site.siteTitle || "")}</a>
         <div class="nav-right">
-          <div class="search" role="search">
-            <input id="site-search" type="search" placeholder="Search notes…" autocomplete="off" aria-label="Search the site">
+          ${showSearch ? `<div class="search" role="search">
+            <input id="site-search" type="search" placeholder="Search notes…" autocomplete="off" aria-label="Search notes">
             <div class="search-results" id="search-results"></div>
-          </div>
+          </div>` : ""}
           <ul class="navbar-nav">
             ${items.map((n) => `<li class="nav-item"><a class="nav-link${n.href === active ? " active" : ""}" href="${esc(url(n.href))}">${esc(n.label)}</a></li>`).join("")}
           </ul>
         </div>
       </div>`;
-    initSearch(site);
+    if (showSearch) initSearch(site);
     document.title = document.title || site.siteTitle;
   }
 
@@ -53,9 +54,7 @@
     const f = document.getElementById("footer");
     if (!f) return;
     f.className = "site-footer" + (wide ? " wide" : "");
-    f.innerHTML = `Template adapted from
-      <a style="margin-left:0" href="https://github.com/sai-aneesh/sai-aneesh.github.io" target="_blank" rel="noopener">Sai Aneesh Suryadevara</a>
-      <a href="https://jonbarron.info" target="_blank" rel="noopener">original template</a>`;
+    f.innerHTML = `Website template by <a href="https://jonbarron.info" target="_blank" rel="noopener">Jon Barron</a>`;
   }
 
   /* ------------------------------ search ------------------------------ */

@@ -1,7 +1,5 @@
 /*
- * Styles adapted from the template by Sai Aneesh Suryadevara
- * (https://github.com/sai-aneesh/sai-aneesh.github.io), itself based on
- * Jon Barron's website (https://jonbarron.info) — see README.md for credits.
+ * Design based on Jon Barron's website template (https://jonbarron.info).
  */
 :root {
   --accent: #07889b;
@@ -26,6 +24,10 @@ body {
   font-family: var(--font);
   line-height: 1.5;
 }
+/* Keep the footer at the bottom of the screen even when the page is short or empty. */
+body:not(.admin) { min-height: 100vh; display: flex; flex-direction: column; }
+body:not(.admin) > main { flex: 1 0 auto; width: 100%; }
+body:not(.admin) > footer { flex-shrink: 0; width: 100%; }
 a { color: var(--accent); text-decoration: none; }
 a:hover, a:focus { color: var(--accent-hover); }
 img { max-width: 100%; height: auto; border-radius: 5px; }
@@ -139,8 +141,8 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, m
   .entry-media { flex-basis: auto; }
 }
 
-.site-footer { max-width: 800px; margin: 3rem auto 1.5rem; padding: 1rem; border-top: 1px solid #ddd; text-align: right; font-size: small; color: var(--muted); }
-.site-footer a { margin-left: 1rem; }
+.site-footer { max-width: 800px; margin: 3rem auto 0; padding: 1rem 1rem 1.5rem; border-top: 1px solid #ddd; text-align: right; font-size: small; color: var(--muted); }
+
 .wide + .site-footer, .site-footer.wide { max-width: 1200px; }
 
 /* -------------------------------- notes -------------------------------- */
