@@ -280,3 +280,19 @@ blockquote { margin: 0.8rem 0; padding: 0.4rem 1rem; background: #f7f7f7; border
 .tex-tikz img { max-width: 100%; height: auto; border-radius: 0; display: inline-block; }
 .tex-tikz .tex-unsupported, .tex-tikz.missing img { display: none; }
 .tex-tikz.missing .tex-unsupported { display: block; }
+
+/* One section per page */
+.doc-page[hidden] { display: none; }
+.doc-pager-top { display: flex; justify-content: flex-end; align-items: center; gap: 0.4rem; margin: -0.4rem 0 0.4rem; color: var(--muted); font-size: 0.85rem; }
+.pager-arrow { font: inherit; font-size: 1.1rem; line-height: 1; width: 1.9rem; height: 1.9rem; border: 1px solid var(--border); background: #fff; border-radius: 6px; cursor: pointer; color: var(--accent); }
+.pager-arrow:hover:not(:disabled) { border-color: var(--accent); }
+.pager-arrow:disabled { opacity: 0.35; cursor: default; }
+.doc-pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 2.5rem; padding-top: 1.2rem; border-top: 1px solid #e5e5e5; }
+.pager-btn { font: inherit; display: flex; flex-direction: column; gap: 0.15rem; max-width: 48%; padding: 0.7rem 1rem; border: 1px solid #dfe5e8; border-radius: 8px; background: #fff; cursor: pointer; text-align: left; color: var(--text); }
+.pager-btn:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+.pager-btn.next { margin-left: auto; text-align: right; }
+.pager-btn[hidden] { display: none; }
+.pager-dir { font-size: 0.8rem; color: var(--muted); }
+.pager-title { font-weight: 700; color: var(--accent); }
+.pager-title .sec-num { margin-right: 0.35rem; }
+@media (max-width: 640px) { .pager-btn { max-width: none; flex: 1; } }

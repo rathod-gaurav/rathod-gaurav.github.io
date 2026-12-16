@@ -64,30 +64,141 @@
     return doc;
   }
 
-  function setupToc(aside, content) {
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+  /**
+   * Show one \section per page with Prev / Next buttons.
+   * content: the element holding the rendered LaTeX. links: the legend's <a data-id> elements.
+   * useHash: keep the current section in the URL (#section-id); off for the admin preview.
+   * Returns null when the document has no sections.
+   */
+  function paginate(content, { links = [], useHash = true } = {}) {
+    const isHead = (n) => n.nodeType === 1 && n.matches("h2.tex-l1, h2.tex-l0");
+    const nodes = [...content.childNodes];
+    if (!nodes.some(isHead)) return null;
+    const fnBlock = nodes.find((n) => n.nodeType === 1 && n.classList.contains("tex-footnotes"));
+    const fnItems = fnBlock ? [...fnBlock.querySelectorAll("li[id]")] : [];
+    if (fnBlock) fnBlock.remove();
+
+    // Split the top-level nodes into pages; anything before the first section joins page 1.
+    const pages = [];
+    let prelude = [];
+    for (const n of nodes) {
+      if (n === fnBlock) continue;
+      if (isHead(n)) {
+        const page = { id: n.id, title: n.textContent.trim(), titleHtml: n.innerHTML, el: el("section", "doc-page") };
+        if (prelude) { page.el.append(...prelude); prelude = null; }
+        pages.push(page);
+      }
+      if (prelude) prelude.push(n); else pages[pages.length - 1].el.append(n);
+    }
+    // Each footnote goes to the page that cites it (unreferenced ones to the last page).
+    const fnPage = new Map();
+    pages.forEach((p) => p.el.querySelectorAll('sup.fn-ref a[href^="#"]').forEach((a) => {
+      const id = decodeURIComponent(a.getAttribute("href").slice(1));
+      if (!fnPage.has(id)) fnPage.set(id, p);
+    }));
+    fnItems.forEach((li) => {
+      const p = fnPage.get(li.id) || pages[pages.length - 1];
+      if (!p.fn) {
+        const sec = el("section", "tex-footnotes");
+        sec.append(el("hr"), (p.fn = el("ol")));
+        p.el.append(sec);
+      }
+      const num = /(\d+)$/.exec(li.id);
+      if (num) li.value = +num[1];
+      p.fn.append(li);
+    });
+    content.replaceChildren(...pages.map((p) => p.el));
+
+    // Pager controls: a compact one above the content and a full one below it.
+    const article = content.closest(".doc-content") || content.parentElement;
+    const top = el("div", "doc-pager-top");
+    const topPrev = el("button", "pager-arrow", "‹"), topPos = el("span", "pager-pos"), topNext = el("button", "pager-arrow", "›");
+    topPrev.title = "Previous section"; topNext.title = "Next section";
+    top.append(topPrev, topPos, topNext);
+    content.before(top);
+    const bottom = el("nav", "doc-pager");
+    const mk = (cls, dir) => { const b = el("button", "pager-btn " + cls); b.append(el("span", "pager-dir", dir), el("span", "pager-title")); return b; };
+    const prev = mk("prev", "← Previous"), next = mk("next", "Next →");
+    bottom.append(prev, next);
+    content.after(bottom);
+
+    let current = -1;
+    function show(k, { scrollTo = null, quiet = false } = {}) {
+      k = Math.max(0, Math.min(pages.length - 1, k));
+      const changed = k !== current;
+      current = k;
+      pages.forEach((p, i) => { p.el.hidden = i !== k; });
+      const before = pages[k - 1], after = pages[k + 1];
+      prev.hidden = !before; next.hidden = !after;
+      prev.querySelector(".pager-title").innerHTML = before ? before.titleHtml : "";
+      next.querySelector(".pager-title").innerHTML = after ? after.titleHtml : "";
+      topPrev.disabled = !before; topNext.disabled = !after;
+      topPos.textContent = `Section ${k + 1} of ${pages.length}`;
+      links.forEach((a) => a.classList.toggle("active", a.dataset.id === pages[k].id));
+      if (scrollTo) scrollTo.scrollIntoView({ block: "start" });
+      else if (changed && !quiet) article.scrollIntoView({ block: "start" });
+    }
+    const pageOf = (target) => pages.findIndex((p) => p.el.contains(target));
+    // Go to an element id (a section, equation, figure, footnote…), showing its page.
+    function goToId(id, { initial = false } = {}) {
+      const target = id && document.getElementById(id);
+      const k = target ? pageOf(target) : -1;
+      if (k === -1) { if (initial) show(0, { quiet: true }); return initial; }
+      const isPageStart = target.id === pages[k].id;
+      if (initial && k === 0 && isPageStart) { show(0, { quiet: true }); return true; }
+      show(k, { scrollTo: isPageStart ? article : target });
+      return true;
+    }
+    function go(k) {
+      if (k < 0 || k >= pages.length) return;
+      if (useHash) location.hash = pages[k].id; else show(k);
+    }
+    prev.onclick = topPrev.onclick = () => go(current - 1);
+    next.onclick = topNext.onclick = () => go(current + 1);
+
+    if (useHash) {
+      addEventListener("hashchange", () => {
+        const id = decodeURIComponent(location.hash.slice(1));
+        if (!id) show(0); else goToId(id);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+        if (e.key === "ArrowLeft") go(current - 1);
+        else if (e.key === "ArrowRight") go(current + 1);
+      });
+      goToId(decodeURIComponent(location.hash.slice(1)), { initial: true });
+    } else {
+      // In the admin preview, keep links inside the preview instead of changing the URL.
+      const root = article.closest(".doc-layout") || article;
+      root.addEventListener("click", (e) => {
+        const a = e.target.closest('a[href^="#"], a[data-id]');
+        if (!a || !root.contains(a)) return;
+        e.preventDefault();
+        goToId(a.dataset.id || decodeURIComponent(a.getAttribute("href").slice(1)));
+      });
+      show(0, { quiet: true });
+    }
+    return { pages, show, goToId };
+  }
+
+  function setupToc(aside, content, pager) {
     const links = [...aside.querySelectorAll("a[data-id]")];
-    const heads = links.map((a) => document.getElementById(a.dataset.id)).filter(Boolean);
-    // Scroll-spy: highlight the section currently being read.
-    const spy = () => {
-      let cur = heads[0];
-      for (const h of heads) if (h.getBoundingClientRect().top < 120) cur = h;
-      links.forEach((a) => a.classList.toggle("active", cur && a.dataset.id === cur.id));
-    };
-    addEventListener("scroll", spy, { passive: true });
-    spy();
     // Filter: keep sections whose title or text contains the query.
     const text = {};
-    heads.forEach((h, k) => {
-      let t = h.textContent, n = h.nextElementSibling;
-      while (n && n !== heads[k + 1]) { t += " " + n.textContent; n = n.nextElementSibling; }
-      text[h.id] = t.toLowerCase();
-    });
+    (pager ? pager.pages : []).forEach((p) => { text[p.id] = p.el.textContent.toLowerCase(); });
     const input = aside.querySelector("input");
     input?.addEventListener("input", () => {
       const q = input.value.trim().toLowerCase();
       links.forEach((a) => { a.parentElement.style.display = !q || text[a.dataset.id]?.includes(q) ? "" : "none"; });
     });
-    if (matchMedia("(max-width: 900px)").matches) aside.querySelector("details")?.removeAttribute("open");
+    if (matchMedia("(max-width: 900px)").matches) {
+      const d = aside.querySelector("details");
+      d?.removeAttribute("open");
+      // On phones, close the legend after picking a section.
+      links.forEach((a) => a.addEventListener("click", () => d?.removeAttribute("open")));
+    }
   }
 
   async function docView(el, card, trail) {
@@ -124,8 +235,10 @@
     } else {
       toc.innerHTML = '<li style="color:#999;font-size:.9rem;padding:.3rem .5rem">No sections</li>';
     }
-    setupToc(el.querySelector(".doc-toc"), content);
-    if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    const aside = el.querySelector(".doc-toc");
+    const pager = paginate(content, { links: [...aside.querySelectorAll("a[data-id]")] });
+    setupToc(aside, content, pager);
+    if (!pager && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
   }
 
   async function init() {
@@ -154,5 +267,5 @@
     await docView(el, card, trail);
   }
 
-  global.NotesView = { renderDoc, init };
+  global.NotesView = { renderDoc, paginate, init };
 })(window);

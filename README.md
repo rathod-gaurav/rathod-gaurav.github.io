@@ -26,7 +26,9 @@ pages render themselves from JSON data.
 * `notes.html?p=<card>` lists the card's topics as boxes.
 * `notes.html?p=<card>/<topic>[/<subtopic>...]` renders that topic's `.tex` file. Every topic page has the
   same layout: breadcrumb, the `\section`s of the file as a legend on the left (with a filter box), and
-  the content, with subtopic boxes underneath.
+  the content, with subtopic boxes underneath. The content shows **one section at a time** with Previous /
+  Next buttons (also ← / → keys); the URL ends in `#section-id`, so pages can be linked and the browser's
+  back button works. Links to equations, figures or footnotes on another page open that page.
 * The search bar in the navbar of the Notes tab (press `/`) searches every card, topic and section of every `.tex` file.
 
 **Supported LaTeX:** sectioning, `$..$`, `\[..\]`, `equation`/`align`/`gather`/... (with `\label`, `\eqref`),

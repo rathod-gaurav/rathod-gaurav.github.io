@@ -566,6 +566,7 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
     const tex = await getTex(topic);
     if (!tex) { content.innerHTML = '<div class="empty">No LaTeX file yet.</div>'; return; }
     await renderTexInto(content, toc, tex, topic.tex ? dirOf(topic.tex) : dir);
+    NotesView.paginate(content, { links: [...toc.querySelectorAll("a[data-id]")], useHash: false });
   }
 
   async function uploadTex(card, topic, path) {
