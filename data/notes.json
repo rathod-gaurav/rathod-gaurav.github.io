@@ -59,7 +59,7 @@
         {
           "id": "nonlinear-fem",
           "title": "Nonlinear FEM",
-          "summary": "Newton\u2013Raphson, large deformation and material nonlinearity.",
+          "summary": "Newton–Raphson, large deformation and material nonlinearity.",
           "tex": "notes/finite-element-methods/nonlinear-fem/main.tex",
           "visible": true,
           "children": []
@@ -85,15 +85,40 @@
     {
       "id": "high-performance-computing",
       "title": "High Performance Computing",
-      "subtitle": "Parallelism, MPI and GPUs",
+      "subtitle": "Code Optimization, Parallelism, MPI and GPUs",
       "image": "assets/img/cards/high-performance-computing.svg",
       "visible": true,
-      "topics": []
+      "topics": [
+        {
+          "id": "automatic-differentiation-in-deal-ii",
+          "title": "Automatic Differentiation in Deal.II",
+          "summary": "How to setup automatic differentiation in C++/Deal.II to compute the residual and the jacobian for Newton-Raphson solvers",
+          "tex": "notes/high-performance-computing/automatic-differentiation-in-deal-ii/main.tex",
+          "visible": true,
+          "children": []
+        },
+        {
+          "id": "adaptive-meshing-in-deal-ii-single-core",
+          "title": "Adaptive Meshing in Deal.II (Single Core)",
+          "summary": "How to setup adaptive meshing in C++/Deal.II for a single-core run",
+          "tex": "notes/high-performance-computing/adaptive-meshing-in-deal-ii-single-core/main.tex",
+          "visible": true,
+          "children": []
+        },
+        {
+          "id": "adaptive-time-stepping-in-deal-ii",
+          "title": "Adaptive Time Stepping in Deal.II",
+          "summary": "How to setup adaptive time stepping in C++/Deal.II",
+          "tex": "notes/high-performance-computing/adaptive-time-stepping-in-deal-ii/main.tex",
+          "visible": true,
+          "children": []
+        }
+      ]
     },
     {
       "id": "stochastic-calculus",
       "title": "Stochastic Calculus",
-      "subtitle": "Brownian motion and It\u00f4 integrals",
+      "subtitle": "Brownian motion and Itô integrals",
       "image": "assets/img/cards/stochastic-calculus.svg",
       "visible": true,
       "topics": []

@@ -1,0 +1,471 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage{graphicx}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\newcommand{\dd}{\mathrm{d}}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage[english]{babel}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{listings}
+\usepackage{color}
+\definecolor{dkgreen}{rgb}{0,0.5,0}
+\definecolor{gray}{rgb}{0.5,0.5,0.5}
+\definecolor{mauve}{rgb}{0.58,0,0.82}
+\lstset{frame=tb,
+  language=C++,
+  aboveskip=3mm,
+  belowskip=3mm,
+  showstringspaces=false,
+  columns=flexible,
+  basicstyle={\footnotesize\ttfamily},
+  numbers=none,
+  keywordstyle=\color{blue},
+  commentstyle=\color{dkgreen},
+  stringstyle=\color{mauve},
+  breaklines=true,
+  breakatwhitespace=true,
+  tabsize=4
+}
+
+\newtcolorbox{keybox}[1]{colback=blue!3!white,colframe=blue!45!black,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt}
+\newtcolorbox{pitfall}[1]{colback=red!3!white,colframe=red!55!black,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textbf{Standard Operating Procedure:\\ Adaptive Mesh Refinement for Phase-Field Simulations in deal.II} \\ \vspace{0.3cm} \textit{Reference implementation: Binary-alloy dendrite solver (Bhagat \& Rudraraju, 2023), AD-based Newton--Raphson} \\}
+\date{}
+
+\setlength{\emergencystretch}{3em}
+\begin{document}
+
+\maketitle
+
+\begin{center}
+    \large{\textbf{Prepared By} \\ Gaurav Rathod \\}
+    \vspace{1cm}
+    \textit{Reference notes -- 23 November 2026}
+\end{center}
+
+\vspace{1cm}
+\noindent\textbf{Purpose.} A step-by-step procedure for adding adaptive mesh refinement (AMR) to an implicit, AD-based phase-field code: start from a mesh that is fine only where the initial interface is, and at regular intervals (1) find where the mesh must be fine, (2) find where it can be coarsened, (3) rebuild the mesh and move the solution onto it, (4) solve, and (5) repeat. Sections~\ref{sec:concepts}--\ref{sec:verify} are code-independent and apply to any future deal.II phase-field code; Sect.~\ref{sec:mapping} maps every step onto the existing \texttt{BinaryAlloy<Nsd,BfOrder>} file structure.
+
+\pagebreak
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+
+\newpage
+\newgeometry{top = 25mm, bottom = 20mm, right = 25mm, left = 25mm}
+
+%=====================================================================
+\section{Why adaptive meshing here}
+%=====================================================================
+\begin{itemize}
+    \item The interface (width $\sim 4\lambda_0$) needs $\Delta x_{\min}\approx 0.6$--$0.8\,\lambda_0$ to avoid the $\phi$ overshoot that triggers Newton divergence.
+    \item Away from the interface, $\phi=\pm1$ is constant and $u_c$ varies smoothly over the diffusion length; a much coarser mesh is sufficient.
+    \item A uniform $\Delta x=0.6$ mesh on a $600\times600$ domain has $\approx 2$M DoFs ($\approx$ 9--10 GB with UMFPACK). With AMR only the interface band is fine, typically reducing DoFs by $5$--$10\times$.
+\end{itemize}
+
+%=====================================================================
+\section{Concepts you need}\label{sec:concepts}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l L@{}}
+\toprule
+Concept & Meaning \\
+\midrule
+Refinement level $\ell$ & Number of times a cell of the coarse mesh has been split. A cell at level $\ell$ has size $\Delta x_\ell = \Delta x_0/2^{\ell}$, with $\Delta x_0$ the coarse cell size. \\
+$\ell_{\min},\ \ell_{\max}$ & Coarsest level allowed (bulk) and finest level allowed (interface). \\
+Refine / coarsen flag & Mark set on an active cell before remeshing. A refined cell splits into $2^{d}$ children ($d$: space dimension). Coarsening merges children back, and happens only if \emph{all} siblings are flagged. \\
+Hanging node & A node on the edge of a fine cell that lies in the middle of a coarse neighbour's edge. Its value is not free; it is constrained to the average of the two coarse-edge end nodes (for Q1). \\
+\texttt{AffineConstraints} & deal.II object storing those constraints ($x_{h} = \sum_j w_j x_j$). It is used when building the sparsity pattern, when assembling, and after every solve. \\
+2:1 rule & Neighbouring cells differ by at most one level. Enforced by mesh smoothing flags. \\
+\texttt{SolutionTransfer} & Moves a finite-element vector from the old mesh to the new one (interpolation on refined cells, restriction on coarsened cells). \\
+Interface band & Region where $|\phi|<1-\delta_{\phi}$; must be covered by level $\ell_{\max}$. \\
+Remesh interval $N_{r}$ & Number of time steps between remeshes. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keybox}{The AD layer does not change}
+Automatic differentiation is done per element on \emph{local} DoFs. Refinement changes which elements exist and how local contributions are added to the global system (through the constraints), but not \texttt{compute\_element}, \texttt{evaluate\_fields}, \texttt{element\_residual}, \texttt{QPFields}, or \texttt{ConstitutiveModel}. Only the global layers (grid, DoFs, assembly scatter, solver loop) are modified.
+\end{keybox}
+
+%=====================================================================
+\section{Workflow}\label{sec:workflow}
+%=====================================================================
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=7mm and 10mm, every node/.style={font=\small},
+  box/.style={rectangle, rounded corners=2pt, draw=blue!50!black, fill=blue!4, align=center, minimum width=52mm, minimum height=8mm},
+  dec/.style={diamond, aspect=2.4, draw=orange!70!black, fill=orange!6, align=center, inner sep=1pt},
+  arr/.style={-{Stealth[length=2.5mm]}, thick}]
+\node[box] (grid) {Coarse grid at $\ell_{\min}$};
+\node[box, below=of grid] (pre) {Initial pre-refinement loop\\(interpolate IC $\to$ flag $\to$ refine), $\ell_{\max}-\ell_{\min}$ times};
+\node[box, below=of pre] (newton) {Time step: Newton solve on current mesh\\(assemble with constraints, solve, distribute)};
+\node[dec, below=of newton] (check) {step $\bmod N_r = 0$?};
+\node[box, right=14mm of check, minimum width=60mm] (flag) {\textbf{1.} flag refine (interface band)\\ \textbf{2.} flag coarsen (bulk)\\ \textbf{3.} transfer solution, rebuild DoFs};
+\node[box, below=of check] (out) {Output, next time step};
+\draw[arr] (grid) -- (pre);
+\draw[arr] (pre) -- (newton);
+\draw[arr] (newton) -- (check);
+\draw[arr] (check) -- node[above]{yes} (flag);
+\draw[arr] (check) -- node[left]{no} (out);
+\draw[arr] (flag.south) |- (out.east);
+\draw[arr] (out.west) -- ++(-12mm,0) |- (newton.west);
+\end{tikzpicture}
+\caption{AMR inside the time loop. The remesh happens after a time step has been accepted, so it acts on the converged $\phi^{n}$, $u_c^{n}$.}
+\end{figure}
+
+%=====================================================================
+\section{Step 0 -- Decide the parameters}\label{sec:params}
+%=====================================================================
+\subsection{Finest and coarsest level}
+For a domain of side $L$ split into $N_0$ coarse cells per side, $\Delta x_0 = L/N_0$ and
+\begin{equation}
+    \Delta x_{\min} = \frac{\Delta x_0}{2^{\ell_{\max}}}, \qquad \Delta x_{\max} = \frac{\Delta x_0}{2^{\ell_{\min}}} .
+\end{equation}
+\begin{itemize}
+    \item Choose $\Delta x_{\min}\approx 0.6$--$0.8\,\lambda_0$ (interface resolution; check $\max\phi\lesssim1.05$).
+    \item Choose $\Delta x_{\max}$ from the solute field: $\Delta x_{\max}\lesssim l_D/5$, with $l_D=\tilde D/\tilde v_{tip}$ the solute diffusion length ahead of the tip ($\tilde D$: nondimensional diffusivity, $\tilde v_{tip}$: nondimensional tip velocity). For equiaxed growth with no tip yet, start conservative ($\Delta x_{\max}\approx 4$--$5$) and check that $u_c$ is smooth on coarse cells.
+\end{itemize}
+\textbf{Example ($L=600$).} $N_0=125$ gives $\Delta x_0=4.8$; with $\ell_{\min}=0$, $\ell_{\max}=3$: $\Delta x_{\min}=0.6$, $\Delta x_{\max}=4.8$.
+
+\subsection{Interface band (refinement criterion)}
+Refine a cell if any of its $\phi$ nodal values satisfies $|\phi| < 1-\delta_{\phi}$. For the equilibrium profile $\phi=\tanh\!\left(x/\sqrt2\right)$ (lengths in $\lambda_0$, $x$ the normal distance from $\phi=0$), this band has half-width
+\begin{equation}\label{eq:band}
+    w_b = \sqrt{2}\,\operatorname{artanh}(1-\delta_\phi) .
+\end{equation}
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ccc@{}}
+\toprule
+$\delta_\phi$ & half-width $w_b$ & full band $2w_b$ \\
+\midrule
+$10^{-2}$ & 3.7 & 7.5 \\
+$10^{-3}$ & 5.4 & 10.7 \\
+$10^{-4}$ & 7.0 & 14.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\noindent The part of the band beyond the visible interface ($|x|\gtrsim2$) is the \emph{buffer}: room for the interface to move before the next remesh.
+
+\subsection{Remesh interval}
+The front must not leave the fine band between remeshes:
+\begin{equation}\label{eq:Nr}
+    N_r \;\le\; \frac{w_b - w_i}{\tilde v_{tip}\,\Delta t}, \qquad w_i \approx 2 \ \text{(half-width of the visible interface)} ,
+\end{equation}
+with $\Delta t$ the time step. Use a safety factor of 2. \emph{Example:} $\delta_\phi=10^{-3}$ ($w_b=5.4$), $\tilde v_{tip}=50$, $\Delta t=5\times10^{-4}$: $N_r\le 136$; choose $N_r\approx 50$. Print $\tilde v_{tip}$ (or $\max\phi$ on coarse cells) to confirm.
+
+\subsection{Coarsening criterion}
+Coarsen a cell if \emph{all} its $\phi$ nodal values satisfy $|\phi|>1-\delta_c$ with $\delta_c<\delta_\phi$ (e.g.\ $\delta_c=\delta_\phi/10$). The gap between the two thresholds is a hysteresis that prevents cells from flipping between refine and coarsen on consecutive remeshes.
+
+%=====================================================================
+\section{Step 1 -- Mark cells for refinement}\label{sec:step1}
+%=====================================================================
+Loop over active cells, read the nodal $\phi$ values of the converged solution, and flag cells in the band that are not yet at $\ell_{\max}$:
+\begin{lstlisting}
+template <unsigned int Nsd, unsigned int BfOrder>
+void BinaryAlloy<Nsd,BfOrder>::flag_cells_for_refinement(const Vector<double>& sol){
+    const unsigned int dofs_per_cell = fe.n_dofs_per_cell();
+    std::vector<types::global_dof_index> dofs(dofs_per_cell);
+
+    for (const auto& cell : dof_handler.active_cell_iterators()){
+        cell->clear_refine_flag();
+        cell->clear_coarsen_flag();
+        cell->get_dof_indices(dofs);
+
+        double min_abs_phi = 1.0e10;               //smallest |phi| on this cell
+        for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            if (fe.system_to_component_index(i).first == PHI)
+                min_abs_phi = std::min(min_abs_phi, std::abs(sol(dofs[i])));
+
+        const bool in_band = (min_abs_phi < 1.0 - delta_phi_);        //Step 1
+        const bool in_bulk = (min_abs_phi > 1.0 - delta_coarsen_);    //Step 2
+
+        if (in_band && cell->level() < static_cast<int>(max_level_))
+            cell->set_refine_flag();
+        else if (in_bulk && cell->level() > static_cast<int>(min_level_))
+            cell->set_coarsen_flag();
+    }
+}
+\end{lstlisting}
+\begin{itemize}
+    \item \texttt{system\_to\_component\_index(i).first} returns the field of local DoF $i$; this selects $\phi$ and ignores $u_c$.
+    \item Each remesh refines a cell by \emph{one} level only. That is enough during the run because the band moves slowly relative to $N_r$; it is \emph{not} enough at $t=0$ (see Sect.~\ref{sec:initial}).
+    \item \textbf{Optional solute criterion:} if $u_c$ gradients ahead of the tips are under-resolved, add flags from a Kelly error estimate on the $u_c$ component \emph{before} the $\phi$ loop, then let the $\phi$ loop override them:
+\end{itemize}
+\begin{lstlisting}
+Vector<float> err(triangulation.n_active_cells());
+KellyErrorEstimator<Nsd>::estimate(dof_handler, QGauss<Nsd-1>(BfOrder+1), {}, sol, err,
+                                   fe.component_mask(FEValuesExtractors::Scalar(CONC)));
+GridRefinement::refine_and_coarsen_fixed_fraction(triangulation, err, 0.30, 0.0); //refine top 30% of error, no coarsening
+\end{lstlisting}
+
+%=====================================================================
+\section{Step 2 -- Mark cells for coarsening}\label{sec:step2}
+%=====================================================================
+Done in the same loop above (\texttt{in\_bulk} branch). Rules deal.II applies afterwards:
+\begin{itemize}
+    \item A parent is coarsened only if \emph{all} $2^{d}$ children carry a coarsen flag; otherwise the flags are silently removed.
+    \item \texttt{prepare\_coarsening\_and\_refinement()} removes flags that would break the 2:1 rule and adds refine flags where needed.
+    \item Never coarsen inside the band: coarsening loses information (restriction), which is acceptable only where the fields are nearly constant.
+\end{itemize}
+
+%=====================================================================
+\section{Step 3 -- Execute refinement and transfer the solution}\label{sec:step3}
+%=====================================================================
+\subsection{Order of operations (do not change)}
+\begin{enumerate}[label=\textbf{3.\arabic*}]
+    \item \texttt{triangulation.prepare\_\allowbreak coarsening\_\allowbreak and\_\allowbreak refinement();} -- final flags (2:1 rule).
+    \item Create a \texttt{SolutionTransfer} on the \emph{old} DoF handler and call \texttt{prepare\_for\_\allowbreak coarsening\_\allowbreak and\_\allowbreak refinement(sol\_n)}.
+    \item \texttt{triangulation.execute\_\allowbreak coarsening\_\allowbreak and\_\allowbreak refinement();} -- the mesh changes here.
+    \item Rebuild DoFs, constraints, sparsity pattern, matrix and vectors on the new mesh (\texttt{setup\_dofs()}).
+    \item Interpolate the old solution into the new vector.
+    \item \texttt{constraints.distribute(sol\_n);} -- make hanging-node values consistent.
+    \item \texttt{sol\_k = sol\_n;} -- Newton initial guess on the new mesh.
+\end{enumerate}
+
+\subsection{Code}
+\begin{lstlisting}
+template <unsigned int Nsd, unsigned int BfOrder>
+void BinaryAlloy<Nsd,BfOrder>::refine_mesh(){
+    flag_cells_for_refinement(sol_n);                        //steps 1 and 2
+
+    triangulation.prepare_coarsening_and_refinement();       //3.1
+    SolutionTransfer<Nsd, Vector<double>> transfer(dof_handler);
+    transfer.prepare_for_coarsening_and_refinement(sol_n);   //3.2
+    const Vector<double> sol_old = sol_n;                    //keep the old data: sol_n is resized below
+
+    triangulation.execute_coarsening_and_refinement();       //3.3
+    setup_dofs();                                            //3.4 (NO initial conditions here)
+
+    transfer.interpolate(sol_old, sol_n);                    //3.5 (deal.II 9.5 signature)
+    constraints.distribute(sol_n);                           //3.6
+    sol_k = sol_n;                                           //3.7
+
+    std::cout << "remesh: cells = " << triangulation.n_active_cells()
+              << " | DoFs = " << dof_handler.n_dofs() << std::endl;
+}
+\end{lstlisting}
+\noindent\textbf{Version note.} In deal.II 9.5 the call is \texttt{interpolate(in, out)}. From 9.6 on, \texttt{SolutionTransfer} uses \texttt{interpolate(out)} with the input taken from the prepare call. Check \texttt{DEAL\_II\_VERSION} once and keep the matching line.
+
+\subsection{Splitting \texttt{setup\_system()}}
+The current \texttt{setup\_system()} both builds the linear-algebra objects \emph{and} applies the initial condition. After a remesh the initial condition must \emph{not} be re-applied. Split it:
+\begin{lstlisting}
+template <unsigned int Nsd, unsigned int BfOrder>
+void BinaryAlloy<Nsd,BfOrder>::setup_dofs(){
+    dof_handler.distribute_dofs(fe);
+    Nt = dof_handler.n_dofs();
+
+    constraints.clear();
+    DoFTools::make_hanging_node_constraints(dof_handler, constraints);
+    constraints.close();
+
+    DynamicSparsityPattern dsp(Nt);
+    DoFTools::make_sparsity_pattern(dof_handler, dsp, constraints, /*keep_constrained_dofs=*/false);
+    sparsity_pattern.copy_from(dsp);
+
+    NR_jacobian.reinit(sparsity_pattern);
+    NR_residual.reinit(Nt);  NR_update.reinit(Nt);
+    sol_k.reinit(Nt);        sol_n.reinit(Nt);
+}
+
+template <unsigned int Nsd, unsigned int BfOrder>
+void BinaryAlloy<Nsd,BfOrder>::apply_initial_conditions(){
+    VectorTools::interpolate(dof_handler, InitialConditions<Nsd>(c0_, seeds_), sol_n);
+    constraints.distribute(sol_n);
+    sol_k = sol_n;
+}
+\end{lstlisting}
+\noindent \texttt{sparsity\_pattern.copy\_from} replaces the pattern, so the matrix must be re-initialised after it (\texttt{NR\_jacobian.reinit}) -- the order above is required.
+
+%=====================================================================
+\section{Step 4 -- Solve on the adapted mesh}\label{sec:step4}
+%=====================================================================
+Three changes to the Newton loop; everything else is unchanged.
+
+\subsection{Assembly: scatter through the constraints}
+Replace the manual double loop in \texttt{assemble\_system()} by
+\begin{lstlisting}
+compute_element(t, elem, fe_values, Jlocal, Rlocal, local_dof_indices);   //AD, unchanged
+constraints.distribute_local_to_global(Jlocal, Rlocal, local_dof_indices, NR_jacobian, NR_residual);
+\end{lstlisting}
+This eliminates hanging-node DoFs from the global system (their rows get a unit-scaled diagonal entry, and their residual entries are zero).
+
+\subsection{Newton update: distribute after every solve}
+\begin{lstlisting}
+directsolver.initialize(NR_jacobian);
+directsolver.vmult(NR_update, NR_residual);   //NR_residual already multiplied by -1
+constraints.distribute(NR_update);            //hanging nodes of the update
+sol_k += NR_update;
+\end{lstlisting}
+Because the constraints are homogeneous (hanging nodes only, no Dirichlet data), the same object constrains both the solution and the update.
+
+\subsection{Residual norm}
+The residual norm \texttt{NR\_residual.l2\_norm()} is unchanged, because the constrained entries are zero after assembly through the constraints. Note that the norm depends on the number of DoFs; with AMR the DoF count changes, so either keep an absolute tolerance that is comfortably small, or use a relative criterion ($\|R_k\|/\|R_0\|<10^{-8}$).
+
+%=====================================================================
+\section{Step 5 -- Repeat: the time loop}\label{sec:step5}
+%=====================================================================
+\begin{lstlisting}
+for (unsigned int timestep = 1; timestep <= NT_; ++timestep){
+    t += dt_;
+    sol_k = sol_n;
+    /* Newton loop (Sect. 8), with divergence check and dt-retry */
+    sol_n = sol_k;                                   //accept the step
+
+    if (timestep % N_remesh_ == 0) refine_mesh();    //steps 1-3 on the converged solution
+    if (timestep % N_output_ == 0) output_writer_.write_vtu_and_pvd(dof_handler, sol_n, {"uc","phi"}, timestep, pvd_output);
+}
+\end{lstlisting}
+\begin{itemize}
+    \item Remesh \emph{after} accepting a step, never in the middle of Newton.
+    \item Writing output after the remesh is fine: each \texttt{.vtu} carries its own mesh, and the \texttt{.pvd} collection handles changing meshes.
+\end{itemize}
+
+%=====================================================================
+\section{Initial mesh: pre-refinement}\label{sec:initial}
+%=====================================================================
+At $t=0$ the seeds must already sit in level-$\ell_{\max}$ cells. Each refinement cycle adds only one level, so repeat (interpolate the \emph{analytical} initial condition, flag, refine) $\ell_{\max}-\ell_{\min}$ times. Interpolating the analytical function each cycle (instead of transferring) keeps the initial profile exact.
+\begin{lstlisting}
+make_grid();                                  //coarse grid at l_min (e.g. 125 x 125)
+setup_dofs();
+apply_initial_conditions();
+for (unsigned int cycle = 0; cycle < max_level_ - min_level_; ++cycle){
+    flag_cells_for_refinement(sol_n);
+    triangulation.prepare_coarsening_and_refinement();
+    triangulation.execute_coarsening_and_refinement();
+    setup_dofs();
+    apply_initial_conditions();               //exact IC on the finer mesh
+}
+\end{lstlisting}
+On the coarse mesh the band criterion may miss a seed smaller than a coarse cell; use $\Delta x_0 \le r_0$ (seed radius) or, for the first cycle only, flag cells whose centre lies within $r_0 + w_b$ of a seed centre.
+
+%=====================================================================
+\section{Pitfalls checklist}\label{sec:pitfalls}
+%=====================================================================
+\begin{pitfall}{Common mistakes}
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{No mesh smoothing.} Construct the triangulation with a smoothing flag, e.g.\ \texttt{triangulation(Triangulation<Nsd>::limit\_level\_difference\_at\_vertices)} in the constructor initialiser list; otherwise level jumps $>1$ can occur.
+    \item \textbf{Forgetting \texttt{constraints.distribute}} after interpolation, transfer or a Newton update: hanging nodes become discontinuous and Newton stalls at a residual floor.
+    \item \textbf{Re-applying the initial condition after a remesh} (because \texttt{setup\_system()} still contains it).
+    \item \textbf{Calling \texttt{prepare\_for\_coarsening\_and\_refinement} after \texttt{execute\_\dots}}: the transfer must be prepared on the old mesh.
+    \item \textbf{Sparsity pattern without constraints} (\texttt{make\_sparsity\_pattern(dof\_handler, dsp)}): \texttt{distribute\_local\_to\_global} then writes to entries that do not exist.
+    \item \textbf{Stale per-cell data}: any \texttt{std::vector} indexed by \texttt{active\_cell\_index()} or global DoF index (caches, seed-cell lists) is invalid after a remesh.
+    \item \textbf{Coarsening inside the band} or thresholds $\delta_c = \delta_\phi$: refine/coarsen oscillation and loss of accuracy.
+    \item \textbf{Remeshing too rarely}: the interface leaves the fine band (check Eq.~\ref{eq:Nr}); a symptom is $\max\phi$ jumping above 1.05 between remeshes.
+    \item \textbf{\texttt{verify\_jacobian}}: unaffected (local), but choose test elements at level $\ell_{\max}$ on the interface.
+\end{enumerate}
+\end{pitfall}
+
+%=====================================================================
+\section{Verification}\label{sec:verify}
+%=====================================================================
+\begin{enumerate}
+    \item \textbf{Static test.} Pre-refine around the initial condition, write output, and confirm visually that the band covers the interface with the planned width, with a smooth level transition.
+    \item \textbf{Transfer test.} Remesh without solving and check the change in total solute,
+    \begin{equation}
+        C = \int_\Omega c\,\dd V, \qquad c = \frac{c_l^0}{2}\left[1-\phi+k(1+\phi)\right]\left[1+(1-k)u_c\right],
+    \end{equation}
+    ($c$: solute composition, $c_l^0$: reference liquid composition, $k$: partition coefficient). A relative change $\lesssim10^{-6}$ is expected when coarsening happens only in the bulk.
+    \item \textbf{Comparison with a uniform mesh.} On a small domain, run uniform $\Delta x=\Delta x_{\min}$ and AMR with identical parameters; compare tip position/velocity and solid fraction versus time. Differences should be within a few percent.
+    \item \textbf{Run-time monitors} (print every step): $\max\phi$, $\min\phi$, number of Newton iterations, DoFs, $C$.
+\end{enumerate}
+
+%=====================================================================
+\section{Mapping onto the BinaryAlloy code}\label{sec:mapping}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} l L@{}}
+\toprule
+File & Action & Change \\
+\midrule
+\texttt{BinaryAlloy.hpp} & edit & add \texttt{AffineConstraints<double> constraints;}; parameters \texttt{min\_level\_, max\_level\_, delta\_phi\_, delta\_coarsen\_, N\_remesh\_}; declare \texttt{setup\_dofs()}, \texttt{apply\_initial\_conditions()}, \texttt{flag\_cells\_for\_refinement()}, \texttt{refine\_mesh()}; construct \texttt{triangulation} with a smoothing flag; includes \texttt{affine\_constraints.h}, \texttt{solution\_transfer.h}, \texttt{error\_estimator.h}, \texttt{grid\_refinement.h} \\
+\texttt{main.cpp} & edit & coarse grid ($N_0$), levels, thresholds, $N_r$ \\
+\texttt{MakeGrid.tpp} & edit & coarse grid only, followed by the pre-refinement loop (Sect.~\ref{sec:initial}) \\
+\texttt{SetupSystem.tpp} & split & \texttt{setup\_dofs()} + \texttt{apply\_initial\_conditions()} \\
+\texttt{RefineMesh.tpp} & \textbf{new} & \texttt{flag\_cells\_for\_refinement()} and \texttt{refine\_mesh()} \\
+\texttt{AssembleSystem.tpp} & edit & scatter with \texttt{constraints.distribute\_local\_to\_global} \\
+\texttt{Solver.tpp} & edit & \texttt{constraints.distribute(NR\_update)}; call \texttt{refine\_mesh()} every $N_r$ steps \\
+\texttt{BinaryAlloy.tpp} (\texttt{run()}) & edit & \texttt{make\_grid} $\to$ \texttt{setup\_dofs} $\to$ IC $\to$ pre-refine $\to$ \texttt{solve} \\
+\midrule
+\texttt{ComputeElement}, \texttt{EvaluateFields}, \texttt{ElementResidual}, \texttt{QPFields}, \texttt{ADConfig}, \texttt{Constitutive\-Model} & none & AD layer is element-local \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Suggested values for the multiple-equiaxed case}
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l l l@{}}
+\toprule
+Parameter & Value & Reason \\
+\midrule
+Domain $L$ & 600 & as in the paper \\
+$N_0$, $\ell_{\min}$, $\ell_{\max}$ & 125, 0, 3 & $\Delta x_{\max}=4.8$, $\Delta x_{\min}=0.6$ \\
+$\delta_\phi$, $\delta_c$ & $10^{-3}$, $10^{-4}$ & band half-width 5.4, hysteresis \\
+$N_r$ & 20--50 & from Eq.~\eqref{eq:Nr}; check $\tilde v_{tip}$ \\
+$\Delta t$ & $5\times10^{-4}$ & Newton convergence (tested) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Implementation order}
+\begin{enumerate}
+    \item Add constraints and the assembly/solver changes with \emph{no} refinement (uniform mesh). Results must be identical to before (constraints are empty).
+    \item Split \texttt{setup\_system()}; add the pre-refinement loop only; run and inspect the initial mesh (Verification 1).
+    \item Add \texttt{refine\_mesh()} without solving in between; check solute conservation (Verification 2).
+    \item Enable remeshing in the time loop; compare with a uniform fine mesh on a small domain (Verification 3).
+\end{enumerate}
+
+%=====================================================================
+\section{Nomenclature}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabularx}{\textwidth}{@{}l L l L@{}}
+\toprule
+Symbol & Meaning & Symbol & Meaning \\
+\midrule
+$\phi$ & phase field ($+1$ solid, $-1$ liquid) & $u_c$ & supersaturation \\
+$\lambda_0$ & interface width (length unit) & $d$ & space dimension \\
+$L$ & domain side length & $N_0$ & coarse cells per side \\
+$\ell,\ \ell_{\min},\ \ell_{\max}$ & refinement level; min; max & $\Delta x_0$ & coarse cell size $L/N_0$ \\
+$\Delta x_{\min},\ \Delta x_{\max}$ & finest and coarsest cell size & $\delta_\phi,\ \delta_c$ & refine / coarsen thresholds on $1-|\phi|$ \\
+$w_b$ & half-width of the refined band & $w_i$ & half-width of the visible interface ($\approx2$) \\
+$N_r$ & remesh interval (time steps) & $\Delta t$ & time step \\
+$\tilde v_{tip}$ & nondimensional tip velocity & $\tilde D$ & nondimensional diffusivity \\
+$l_D$ & solute diffusion length $\tilde D/\tilde v_{tip}$ & $r_0$ & seed radius \\
+$C$ & total solute in the domain & $c,\ c_l^0,\ k$ & composition, reference liquid comp., partition coeff. \\
+$R_k$ & Newton residual at iteration $k$ & DoF & degree of freedom \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{References}
+\begin{enumerate}
+    \item deal.II tutorial step-6 (adaptive refinement, hanging-node constraints) and step-26 (time-dependent problem with \texttt{SolutionTransfer}), \url{https://www.dealii.org/current/doxygen/deal.II/Tutorial.html}.
+    \item K. Bhagat, S. Rudraraju, Engineering with Computers 39 (2023) 2345--2363.
+\end{enumerate}
+
+\end{document}

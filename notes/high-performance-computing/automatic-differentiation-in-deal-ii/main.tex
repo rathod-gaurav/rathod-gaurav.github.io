@@ -1,0 +1,631 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage[dvipsnames]{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage[expansion=false]{microtype}
+\emergencystretch=2em
+
+\definecolor{ink}{HTML}{1F2A37}
+\definecolor{accent}{HTML}{3B6FB6}
+\definecolor{warm}{HTML}{D0582A}
+\definecolor{codebg}{HTML}{F5F7FA}
+\definecolor{codecm}{HTML}{6A7A8C}
+\definecolor{codekw}{HTML}{1F4E8C}
+\titleformat{\section}{\large\bfseries\color{accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{ink}}{\thesubsection}{0.6em}{}
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\parskip}{4pt}\setlength{\parindent}{0pt}
+
+\lstset{language=C++,basicstyle=\ttfamily\small,keywordstyle=\color{codekw}\bfseries,
+  commentstyle=\color{codecm}\itshape,backgroundcolor=\color{codebg},frame=leftline,
+  rulecolor=\color{accent},framerule=2pt,xleftmargin=8pt,framexleftmargin=6pt,
+  aboveskip=6pt,belowskip=6pt,columns=fullflexible,keepspaces=true,showstringspaces=false,
+  breaklines=true,morekeywords={constexpr,using,typename,auto}}
+
+\newtcolorbox{keybox}[1][]{colback=accent!6,colframe=accent,boxrule=0pt,leftrule=3pt,arc=0pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,#1}
+\newtcolorbox{warnbox}[1][]{colback=warm!7,colframe=warm,boxrule=0pt,leftrule=3pt,arc=0pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,#1}
+
+% four-question frame for each step
+\newcommand{\where}[1]{\textbf{\color{accent}Where we are.} #1\par}
+\newcommand{\what}[1]{\textbf{\color{accent}What this step does.} #1\par}
+\newcommand{\how}[1]{\textbf{\color{accent}How it serves the goal.} #1\par}
+
+\title{\color{ink}\textbf{Automatic Differentiation in deal.II\\[2pt]
+\large A Step-by-Step Guide for the Pure-Melt Phase-Field Model}}
+\author{Study notes on Bhagat et al., \emph{Engineering with Computers} 39 (2023) 2345--2363, Sect.~2.2}
+\date{16 October 2026}
+
+\begin{document}
+\maketitle
+
+\begin{keybox}
+\textbf{The idea in one paragraph.} Newton's method needs the residual $\mathbf R$ and its Jacobian
+$\mathbf J=\partial\mathbf R/\partial\mathbf d$. Writing $\mathbf R$ is easy---it is the weak form.
+Writing $\mathbf J$ by hand is hard and error-prone, especially with anisotropy. Automatic
+differentiation (AD) lets us write \emph{only} $\mathbf R$ with special numbers that carry their own
+derivatives; the exact $\mathbf J$ then comes out for free. This guide walks through the seven steps,
+answering for each: where we are, what the step does, how it serves the goal, and its substeps.
+The accompanying program \texttt{phase\_field\_ad.cc} was compiled and run with deal.II~9.5.1 and
+Trilinos Sacado.
+\end{keybox}
+
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+\newpage
+
+%==========================================================
+\section{The problem we are solving}
+
+\subsection*{Unknowns and discretisation}
+Two scalar fields, each interpolated with the same Q1 basis functions $N_A$:
+\[
+u_h=\sum_B N_B\,u_B,\qquad \phi_h=\sum_B N_B\,\phi_B,\qquad
+\mathbf d=\begin{bmatrix}\mathbf u\\ \boldsymbol\phi\end{bmatrix}.
+\]
+Time is discretised with backward Euler (as in the paper); everything is evaluated at $t^{n+1}$ except
+the old values $u^n_h,\phi^n_h$ in the time differences.
+
+\subsection*{The residuals}
+With $\mathbf q=\nabla\phi_h$, $\lambda=\lambda_0a_s(\mathbf q)$, $\tau=\tau_0a_s^2(\mathbf q)$:
+
+\textbf{Temperature (from Eq.~6a)}
+\[
+R_{u,A}=\int_\Omega\Big[N_A\Big(\frac{u_h-u_h^n}{\Delta t}-\frac12\,\frac{\phi_h-\phi_h^n}{\Delta t}\Big)
++D\,\nabla N_A\cdot\nabla u_h\Big]dV
+\]
+\textbf{Phase field (from Eq.~6b)}
+\[
+R_{\phi,A}=\int_\Omega\Big[N_A\Big(\tau\frac{\phi_h-\phi_h^n}{\Delta t}
++\underbrace{(-\phi_h+\phi_h^3)+\xi u_h(1-\phi_h^2)^2}_{\partial f/\partial\phi}\Big)
++\nabla N_A\cdot\underbrace{\Big(\lambda^2\mathbf q+|\mathbf q|^2\lambda\frac{\partial\lambda}{\partial\mathbf q}\Big)}_{\text{gradient + anisotropy}}\Big]dV
+\]
+The last bracket combines the paper's three gradient integrals: it equals $\partial E/\partial\mathbf q$
+with $E=\tfrac12\lambda^2|\mathbf q|^2$.
+
+\subsection*{Newton's method}
+At each time step solve $\mathbf R(\mathbf d^{n+1})=\mathbf 0$ by repeating
+\[
+\mathbf J\,\Delta\mathbf d=-\mathbf R,\qquad \mathbf d\leftarrow\mathbf d+\Delta\mathbf d,
+\qquad \mathbf J=\frac{\partial\mathbf R}{\partial\mathbf d}
+=\begin{bmatrix}\mathbf J_{uu}&\mathbf J_{u\phi}\\ \mathbf J_{\phi u}&\mathbf J_{\phi\phi}\end{bmatrix}.
+\]
+Everything is evaluated at the current Newton iterate $\mathbf d^{n+1,(k)}$, not at $\mathbf d^n$.
+
+\begin{warnbox}
+\textbf{Why AD?} $\mathbf J_{\phi\phi}$ contains the Hessian of $E(\mathbf q)$ and a term from
+$\partial\tau/\partial\mathbf q$---a page of algebra. With AD you write only $\mathbf R$; the exact
+$\mathbf J$, including every one of these terms, is produced automatically.
+\end{warnbox}
+
+%==========================================================
+\section{The key idea: numbers that carry their derivatives}
+
+An ordinary \texttt{double} stores a value. An AD number stores a value \emph{and} its derivatives,
+and every arithmetic operation updates both using the chain rule.
+
+\textbf{Example.} $f(x)=x^2$ at $x=3$. Start with $x=(3,\,1)$: value 3, derivative 1 (since
+$dx/dx=1$). Then $x\cdot x$ gives value $9$ and derivative $1\cdot3+3\cdot1=6$, i.e.\ $f(3)=9$ and
+$f'(3)=6$---exact, with no formula for $f'$ written down.
+
+In our problem each AD number carries one derivative \emph{per unknown on the cell}: 8 for a Q1 cell
+(4 nodes $\times$ 2 fields). When the residual is built from such numbers, each residual entry carries
+its derivatives with respect to all 8 unknowns---one row of the cell Jacobian.
+
+\subsection*{The seven steps at a glance}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{cl}
+\toprule
+Step & What happens\\
+\midrule
+1 & Choose the AD number type and the helper that manages it\\
+2 & On each cell, create a fresh helper (8 inputs, 8 outputs)\\
+3 & Seed the cell's unknowns: ``track derivatives with respect to these''\\
+4 & Compute $u,\phi,\nabla u,\nabla\phi$ at quadrature points from the seeded unknowns\\
+5 & Write the residual (Eqs.~6a, 6b) with these tracked quantities\\
+6 & Read out the cell $\mathbf R$ and $\mathbf J$ from the helper\\
+7 & Add into the global system, solve, update, repeat\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%==========================================================
+\section{Setting up the mesh and two DoFs per node}
+
+In deal.II the mesh carries only geometry. The number of DoFs per node comes from the
+\emph{finite element}; the \emph{DoFHandler} places them on the mesh.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{l X l}
+\toprule
+Object & Knows & In the code\\
+\midrule
+\texttt{Triangulation} & geometry: vertices and cells & \texttt{GridGenerator::...}\\
+\texttt{FiniteElement} & what lives on each vertex/cell, which field & \texttt{FESystem<dim> fe(FE\_Q<dim>(1), 2)}\\
+\texttt{DoFHandler} & global numbering of all DoFs & \texttt{dof\_handler.distribute\_dofs(fe)}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\texttt{FE\_Q<dim>(1)} has one DoF per vertex; \texttt{FESystem<dim>(..., 2)} takes two copies---component~0
+is $u$, component~1 is $\phi$---giving \textbf{two DoFs per vertex}.
+
+\begin{lstlisting}
+FESystem<dim> fe(FE_Q<dim>(1), 2);          // u and phi, both Q1
+dof_handler.distribute_dofs(fe);
+
+fe.n_dofs_per_vertex();                      // 2
+fe.n_dofs_per_cell();                        // 8 = 4 vertices x 2
+dof_handler.n_dofs() == 2*triangulation.n_vertices();   // true
+
+const FEValuesExtractors::Scalar u_ext(0), phi_ext(1); // pick out each field
+DoFRenumbering::component_wise(dof_handler);           // optional: all u first, then all phi
+\end{lstlisting}
+
+For the demo mesh of $128\times128$ cells: $129^2=16{,}641$ vertices, hence $33{,}282$ DoFs.
+
+%==========================================================
+\section{Step 1: choose the number type and the helper}
+
+\where{The goal is to get $\mathbf R$ and $\mathbf J$ without deriving $\mathbf J$ by hand. Nothing
+has been computed yet.}
+
+\begin{lstlisting}
+#include <deal.II/differentiation/ad.h>
+
+constexpr Differentiation::AD::NumberTypes ADTypeCode =
+    Differentiation::AD::NumberTypes::sacado_dfad;
+using ADHelper = Differentiation::AD::ResidualLinearization<ADTypeCode, double>;
+using ADNumber = typename ADHelper::ad_type;
+\end{lstlisting}
+
+\what{It decides (i) which kind of ``smart number'' will carry derivatives and (ii) which deal.II
+helper will create those numbers and read derivatives back out. It performs no computation.}
+
+\how{Every later step computes with \texttt{ADNumber} (steps 3--5) and uses \texttt{ADHelper} to
+extract $\mathbf J$ (step 6). Choosing the wrong type or helper gives no derivatives, or the wrong
+kind.}
+
+\subsection*{Substeps}
+\textbf{1a. Make sure deal.II can do AD.} deal.II wraps an external library; it must be configured with
+\texttt{DEAL\_II\_TRILINOS\_WITH\_SACADO} or \texttt{DEAL\_II\_WITH\_ADOLC} (check
+\texttt{deal.II/base/config.h}).
+
+\textbf{1b. Choose the library and mode: \texttt{sacado\_dfad}.}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{l l X}
+\toprule
+Choice & Options & Our pick and why\\
+\midrule
+Library & Sacado / ADOL-C & \textbf{Sacado}: works directly on numbers, no recording (``taping'')\\
+Mode & forward (Fad) / reverse (Rad) & \textbf{Forward}: carries derivatives along; efficient when the
+inputs are few (8 DoFs)\\
+Size & static (SFad) / dynamic (DFad) & \textbf{Dynamic}: number of derivatives set at run time, so any
+element degree works\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{1c. Choose the helper: \texttt{ResidualLinearization}.}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\linewidth}{l l X}
+\toprule
+You have\ldots & Helper & It returns\\
+\midrule
+a scalar energy $\Psi(\mathbf d)$ & \texttt{EnergyFunctional} & $\partial\Psi/\partial\mathbf d$ and $\partial^2\Psi/\partial\mathbf d^2$\\
+\textbf{a residual vector} $\mathbf R(\mathbf d)$ & \textbf{\texttt{ResidualLinearization}} & $\mathbf R$ and $\partial\mathbf R/\partial\mathbf d$\\
+a pointwise function & \texttt{ScalarFunction}/\texttt{VectorFunction} & derivatives at a point\\
+\bottomrule
+\end{tabularx}
+\end{center}
+We have a residual vector, not a single energy, because the model is not derived from one functional
+(the isothermal formulation). The template arguments \texttt{<ADTypeCode, double>} mean: use the number
+type from 1b, and return $\mathbf R$ and $\mathbf J$ as plain \texttt{double}s.
+
+\textbf{1d. Name the number type.} \texttt{ADNumber} is now an alias; any variable that depends on the
+unknowns ($u,\phi,\nabla\phi,\lambda,\tau$, the residual) is declared \texttt{ADNumber}, not
+\texttt{double}.
+
+\begin{keybox}
+Step 1 picks a smart number that carries derivatives along with values, and a helper that turns a
+residual written with those numbers into $\mathbf R$ and $\mathbf J$.
+\end{keybox}
+
+%==========================================================
+\section{Step 2: create a fresh helper for this cell}
+
+\where{Types and helper are chosen. We now begin the loop over cells.}
+
+\begin{lstlisting}
+for (const auto &cell : dof_handler.active_cell_iterators())
+{
+  fe_values.reinit(cell);                        // 2a
+  cell->get_dof_indices(local_dof_indices);      // 2b
+  cell_matrix = 0;  cell_rhs = 0;                // 2c
+  ADHelper ad_helper(dofs_per_cell, dofs_per_cell);   // 2d
+  ...
+\end{lstlisting}
+
+\what{It prepares the helper for one cell, stating how many unknowns to differentiate with respect to
+(inputs) and how many residual entries it will receive (outputs): $8\times8$ for Q1 with two fields.}
+
+\how{It fixes the size and scope of the differentiation: ``on this cell, the derivative of 8 residual
+entries with respect to 8 unknowns''. Steps 3 and 5 fill this helper; step 6 reads from it.}
+
+\subsection*{Why work cell by cell}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{A cell's residual depends only on that cell's unknowns.} In 1D with cells A (nodes 1,2)
+and B (nodes 2,3), cell A's contribution depends only on nodes 1 and 2.
+\item \textbf{The global Jacobian is a sum of small cell Jacobians:}
+$R_2=R_2^{(A)}+R_2^{(B)}$, so $\partial R_2/\partial d_1$ comes only from A, and $\partial R_2/\partial d_2$
+from both, summed (step 7).
+\item \textbf{It keeps AD cheap.} Forward-mode numbers carry one slot per tracked unknown: 8 per cell,
+instead of $\sim$33{,}000 (mostly zeros) for the whole mesh.
+\end{enumerate}
+A fresh helper per cell guarantees nothing from the previous cell leaks in; the cost is negligible.
+
+\subsection*{Substeps}
+\textbf{2a. Move to the cell:} \texttt{fe\_values.reinit(cell)} computes $N_A$, $\nabla N_A$ and
+\texttt{JxW} at the quadrature points---plain numbers, depending on geometry only.
+
+\textbf{2b. Find which global unknowns live here:} \texttt{get\_dof\_indices} gives the global numbers
+of the 8 local DoFs (e.g.\ local 0 $\to$ global 512). Needed in step 3 to read values and in step 7 to
+place results. The 8 local DoFs mix $u$ and $\phi$; the helper does not care which is which.
+
+\textbf{2c. Clear the cell storage} that will hold $\mathbf J^{\text{cell}}$ and $-\mathbf R^{\text{cell}}$.
+
+\textbf{2d. Create the helper:} first argument = number of independent variables (unknowns), second =
+number of dependent variables (residual entries). Equal, so the cell Jacobian is square.
+
+%==========================================================
+\section{Step 3: seed the cell's unknowns}
+
+\where{One cell, a fresh helper sized $8\times8$. The helper knows how many unknowns, but not their
+values, and nothing is tracking derivatives yet.}
+
+\begin{lstlisting}
+ad_helper.register_dof_values(solution, local_dof_indices);       // 3a, 3b
+const std::vector<ADNumber> &dof_values_ad =
+    ad_helper.get_sensitive_dof_values();                            // 3c
+\end{lstlisting}
+
+\what{It takes the cell's 8 values of the current Newton iterate and turns them into 8 AD numbers,
+each marked ``I am unknown $j$''. Derivative tracking starts here.}
+
+\how{$\mathbf J$ is the derivative with respect to the unknowns; this step says \emph{which} unknowns,
+in a form that carries derivatives. Everything built from \texttt{dof\_values\_ad} inherits the tracking;
+everything built from plain \texttt{double}s does not.}
+
+\subsection*{Seeding}
+Unknown $j$ is seeded with a 1 in slot $j$ and 0 elsewhere, since $\partial d_j/\partial d_k=\delta_{jk}$:
+\begin{center}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{l c l}
+\toprule
+Local DoF & Value (example) & Slots $[\partial/\partial d_0,\dots,\partial/\partial d_7]$\\
+\midrule
+$d_0$ ($u$ at node 0) & $-0.65$ & $[1,0,0,0,0,0,0,0]$\\
+$d_1$ ($\phi$ at node 0) & $-0.98$ & $[0,1,0,0,0,0,0,0]$\\
+\multicolumn{1}{c}{$\vdots$} & $\vdots$ & \multicolumn{1}{c}{$\vdots$}\\
+$d_7$ ($\phi$ at node 3) & $0.31$ & $[0,0,0,0,0,0,0,1]$\\
+\bottomrule
+\end{tabular}
+\end{center}
+If a residual entry were $r=d_0d_1$, AD gives slots $[d_1,d_0,0,\dots,0]=[\partial r/\partial d_0,\partial r/\partial d_1,\dots]$---one row of the Jacobian.
+
+\subsection*{Substeps}
+\textbf{3a. Pick out the cell's values} from the global \texttt{solution} using the indices from 2b.
+\texttt{solution} is the \emph{current Newton iterate} $\mathbf d^{n+1,(k)}$, so $\mathbf J$ is evaluated
+at the current guess. \texttt{old\_solution} is \emph{not} registered: $t^n$ values are data, not unknowns.
+
+\textbf{3b. Seed them.} The helper builds the AD numbers and sets the derivative slots
+(``sensitive'' = tracked). You write none of this.
+
+\textbf{3c. Retrieve them.} A \texttt{const} reference to 8 AD numbers in local order. They are local
+copies: using them never changes the global \texttt{solution}.
+
+%==========================================================
+\section{Step 4: fields at the quadrature points}
+
+\where{8 seeded nodal unknowns. The weak form needs $u,\phi,\nabla u,\nabla\phi$ \emph{inside} the cell,
+at quadrature points.}
+
+\begin{lstlisting}
+// at t^{n+1}: from the AD nodal values -> carry derivatives
+fe_values[u_ext  ].get_function_values_from_local_dof_values   (dof_values_ad, u);
+fe_values[phi_ext].get_function_values_from_local_dof_values   (dof_values_ad, phi);
+fe_values[u_ext  ].get_function_gradients_from_local_dof_values(dof_values_ad, grad_u);
+fe_values[phi_ext].get_function_gradients_from_local_dof_values(dof_values_ad, grad_phi);
+// at t^n: from the stored old solution -> plain doubles
+fe_values[u_ext  ].get_function_values(old_solution, u_old);
+fe_values[phi_ext].get_function_values(old_solution, phi_old);
+\end{lstlisting}
+
+\what{It applies the finite element interpolation at each quadrature point $\mathbf x_q$:
+$\phi_h(\mathbf x_q)=\sum_jN_j(\mathbf x_q)\,d_j$ and $\nabla\phi_h(\mathbf x_q)=\sum_j\nabla N_j(\mathbf x_q)\,d_j$
+(4 points per Q1 cell with $2\times2$ Gauss quadrature).}
+
+\how{It links ``unknowns at the nodes'' to ``physics inside the cell''. Because the results are AD
+numbers with the right slots, every formula in step 5 carries exact derivatives.}
+
+\subsection*{Why derivatives come for free}
+$N_j(\mathbf x_q)$ is a plain number and $d_j$ is an AD number, so
+\[
+\frac{\partial\phi_h(\mathbf x_q)}{\partial d_j}=N_j(\mathbf x_q),
+\]
+exactly the step $\partial\phi_h/\partial\phi_B=N_B$ from the hand derivation of $\mathbf G$. At one Gauss
+point of a square Q1 cell the shape functions are $0.622,\,0.167,\,0.167,\,0.045$; with $\phi$-DoFs at local
+indices 1, 3, 5, 7 the slots of $\phi_h(\mathbf x_q)$ are
+$[0,\,0.622,\,0,\,0.167,\,0,\,0.167,\,0,\,0.045]$.
+
+\subsection*{Substeps}
+\textbf{4a. Containers} (declared once, before the cell loop). The type tells what is tracked:
+\begin{lstlisting}
+std::vector<ADNumber>                 u(n_q), phi(n_q);            // tracked
+std::vector<Tensor<1, dim, ADNumber>> grad_u(n_q), grad_phi(n_q);  // tracked
+std::vector<double>                   u_old(n_q), phi_old(n_q);    // fixed data
+\end{lstlisting}
+\textbf{4b. Values at $t^{n+1}$ from the local AD values.} The \texttt{\_from\_local\_dof\_values}
+functions accept the AD values directly; the ordinary functions read a global vector of doubles and
+would drop the derivatives.
+
+\textbf{4c. The extractor picks the field.} \texttt{fe\_values[phi\_ext]} uses only component-1 shape
+functions; the $u$ ones contribute zero. One list of 8 AD numbers yields two separate fields.
+
+\textbf{4d. Gradients} work the same way with $\nabla N_j$; each is a \texttt{Tensor<1,dim,ADNumber>}.
+
+\textbf{4e. Old values as doubles.} They appear only in $(u-u^n)/\Delta t$ and $(\phi-\phi^n)/\Delta t$
+and correctly contribute no derivative.
+
+%==========================================================
+\section{Step 5: write the residual}
+
+\where{Tracked $u,\phi,\nabla u,\nabla\phi$ at each quadrature point; untracked $u^n,\phi^n$.}
+
+\what{It builds the 8 cell residual entries $R_A\approx\sum_q[\text{integrand of 6a or 6b}]\,\mathit{JxW}_q$.
+This is the \emph{only} physics written in the whole procedure: you write $\mathbf R$, never $\mathbf J$.}
+
+\how{Because every ingredient is tracked, each residual entry is an AD number whose 8 slots are one row of
+the cell Jacobian. When step 5 ends, $\mathbf J$ is already computed inside \texttt{residual\_ad}.}
+
+\subsection*{Substeps}
+\textbf{5a. An empty residual of AD numbers} (must be \texttt{ADNumber}, or derivatives are discarded):
+\begin{lstlisting}
+std::vector<ADNumber> residual_ad(dofs_per_cell, ADNumber(0.0));
+\end{lstlisting}
+
+\textbf{5b. Anisotropic coefficients at each quadrature point.}
+\begin{lstlisting}
+ADNumber a;  Tensor<1, dim, ADNumber> da_dq;
+anisotropy(grad_phi[q], prm.eps4, a, da_dq);   // a_s(grad phi), d a_s / d(grad phi)
+const ADNumber lambda  = prm.lambda0 * a;       // lambda(n) = lambda0 a_s
+const auto     dlam_dq = prm.lambda0 * da_dq;   // d lambda / d(grad phi)
+const ADNumber tau     = prm.tau0 * a * a;      // tau(n) = tau0 a_s^2
+\end{lstlisting}
+\texttt{anisotropy()} codes $a_s=(1-3\epsilon_4)+4\epsilon_4S$, $S=(q_x^4+q_y^4)/|\mathbf q|^4$, and its
+first derivative. Only the first derivative is written (it appears in $\mathbf R$); the second derivatives
+(the Hessian $\mathbf H$) come from AD.
+
+\textbf{5c. Gradient + anisotropy flux} $\lambda^2\mathbf q+|\mathbf q|^2\lambda\,\partial\lambda/\partial\mathbf q$:
+\begin{lstlisting}
+const ADNumber lambda2  = lambda * lambda;
+const ADNumber coef     = grad_phi2 * lambda;          // |grad phi|^2 lambda
+const auto     phi_flux = lambda2 * grad_phi[q] + coef * dlam_dq;
+\end{lstlisting}
+
+\textbf{5d. Bulk term} $g'(\phi)+\xi u\,p'(\phi)$:
+\begin{lstlisting}
+const ADNumber dfdphi = -phi[q] + phi[q]*phi[q]*phi[q]
+                        + prm.xi * u[q] * one_m_phi2 * one_m_phi2;
+\end{lstlisting}
+
+\textbf{5e. Time differences} (AD minus double: derivative only from the new value---backward Euler):
+\begin{lstlisting}
+const ADNumber dudt   = (u[q]   - u_old[q])   / dt;
+const ADNumber dphidt = (phi[q] - phi_old[q]) / dt;
+\end{lstlisting}
+
+\textbf{5f. Add each test function's contribution.}
+\begin{lstlisting}
+for (unsigned int i = 0; i < dofs_per_cell; ++i)
+{
+  const double Nu = fe_values[u_ext].value(i, q);
+  const double Np = fe_values[phi_ext].value(i, q);
+  const auto gradNu   = fe_values[u_ext].gradient(i, q);
+  const auto gradNphi = fe_values[phi_ext].gradient(i, q);
+
+  residual_ad[i] += ( Nu*(dudt - 0.5*dphidt) + prm.D*(gradNu*grad_u[q])   // 6a
+                    + Np*(tau*dphidt + dfdphi) + gradNphi*phi_flux )       // 6b
+                    * fe_values.JxW(q);
+}
+\end{lstlisting}
+\emph{One loop, two equations:} for a $u$-DoF the $\phi$ shape functions vanish and only 6a survives; for a
+$\phi$-DoF only 6b survives.
+
+\subsection*{What AD produces from each term}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+Residual term written & Jacobian piece produced automatically\\
+\midrule
+\texttt{Nu*dudt} & $\mathbf M/\Delta t$ in $\mathbf J_{uu}$\\
+\texttt{D*gradNu*grad\_u} & $D\mathbf K$ in $\mathbf J_{uu}$\\
+\texttt{-0.5*Nu*dphidt} & $-\mathbf M/(2\Delta t)$ in $\mathbf J_{u\phi}$\\
+\texttt{Np*tau*dphidt} & $\mathbf M^\tau/\Delta t$ plus the $\partial\tau/\partial\mathbf q$ term in $\mathbf J_{\phi\phi}$\\
+\texttt{Np*dfdphi} & $\mathbf G$ in $\mathbf J_{\phi\phi}$ ($\phi$ slots) and $\mathbf C$ in $\mathbf J_{\phi u}$ ($u$ slots)\\
+\texttt{gradNphi*phi\_flux} & $\int\nabla N_A\cdot\mathbf H\,\nabla N_B$ in $\mathbf J_{\phi\phi}$, all anisotropy second derivatives\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{warnbox}
+\textbf{Pitfalls.}
+(1) Anything depending on the unknowns must be \texttt{ADNumber}; casting to \texttt{double} silently
+loses derivatives and Newton stops converging quadratically.
+(2) Sacado uses expression templates: store scalar products in an \texttt{ADNumber} before multiplying a
+\texttt{Tensor} (\texttt{lambda2}, \texttt{coef}); otherwise it does not compile.
+(3) Regularise singular operations: the anisotropy divides by $|\nabla\phi|^4$, so a tiny
+$\delta$ is added to $|\nabla\phi|^2$; without it the bulk ($\nabla\phi=\mathbf 0$) gives NaNs.
+(4) An \texttt{if} on an AD value is allowed; the derivative follows the branch taken.
+\end{warnbox}
+
+%==========================================================
+\section{Step 6: read out $\mathbf R$ and $\mathbf J$}
+
+\where{Each of the 8 entries of \texttt{residual\_ad} holds a value $R_A$ and 8 slots
+$\partial R_A/\partial d_j$. The solver needs plain doubles.}
+
+\begin{lstlisting}
+ad_helper.register_residual_vector(residual_ad);   // 6a
+ad_helper.compute_residual(cell_rhs);              // 6b
+cell_rhs *= -1.0;                                  // 6c
+ad_helper.compute_linearization(cell_matrix);      // 6d
+\end{lstlisting}
+
+\what{It unpacks the AD numbers: values $\to$ \texttt{Vector<double>} ($\mathbf R$), derivative slots
+$\to$ \texttt{FullMatrix<double>} ($\mathbf J$). No new calculus happens.}
+
+\how{We now hold, as plain numbers, exactly what Newton needs for this cell.}
+
+\[
+\underbrace{\texttt{residual\_ad[3]}}_{\text{AD number}}
+=\big(\underbrace{0.0124}_{R_3},\ \underbrace{[0.00,\,0.31,\,0.00,\,2.87,\,0.00,\,0.12,\,0.00,\,0.05]}_{\text{row 3 of }\mathbf J}\big)
+\quad\text{(illustrative numbers)}
+\]
+
+\subsection*{Substeps}
+\textbf{6a. Register the outputs} (the dependent variables to differentiate).
+
+\textbf{6b. Read values into $\mathbf R$}---identical to computing the residual with doubles.
+
+\textbf{6c. Flip the sign:} Newton solves $\mathbf J\Delta\mathbf d=-\mathbf R$. Only the vector is negated.
+
+\textbf{6d. Read slots into $\mathbf J$:} $J_{ij}=\partial R_i/\partial d_j$, the exact derivative of the
+residual written, all four blocks included. Rows and columns are in local order (0--7), matching
+\texttt{local\_dof\_indices}.
+
+\textbf{Notes.} Registration must precede 6b and 6d; reading $\mathbf R$ or $\mathbf J$ first does not
+matter. Step 6 costs almost nothing---the work was done in step 5. While learning, compare a column of
+\texttt{cell\_matrix} with $(\mathbf R(\mathbf d+\varepsilon\mathbf e_j)-\mathbf R(\mathbf d))/\varepsilon$;
+they should agree to about $\sqrt\varepsilon$.
+
+%==========================================================
+\section{Step 7: assemble, solve, update}
+
+\where{Exact local pieces for one cell, numbered 0--7. Newton needs the global $-\mathbf R$ and $\mathbf J$
+for all $\sim$33{,}000 unknowns.}
+
+\begin{lstlisting}
+// inside the cell loop: add the cell's pieces into the global system
+for (unsigned int i = 0; i < dofs_per_cell; ++i)
+{
+  system_rhs(local_dof_indices[i]) += cell_rhs(i);
+  for (unsigned int j = 0; j < dofs_per_cell; ++j)
+    system_matrix.add(local_dof_indices[i], local_dof_indices[j], cell_matrix(i, j));
+}
+// after the cell loop, inside the Newton loop
+SparseDirectUMFPACK direct;
+direct.initialize(system_matrix);
+direct.vmult(newton_update, system_rhs);   // J dd = -R
+solution += newton_update;                 // d <- d + dd
+\end{lstlisting}
+
+\what{It adds each cell's matrix and vector into the global system using the local$\to$global numbering,
+solves for the Newton correction, updates the solution, and repeats until the residual is tiny.}
+
+\how{It joins the exact local pieces into the one global system Newton solves. The exact Jacobian gives
+quadratic convergence.}
+
+\subsection*{Why ``add'', not ``copy''}
+Neighbouring cells share nodes. In 1D with cells A (nodes 1,2) and B (nodes 2,3):
+$J_{22}=J_{22}^{(A)}+J_{22}^{(B)}$ and $R_2=R_2^{(A)}+R_2^{(B)}$---the integral over $\Omega$ split into a
+sum over cells. In 2D an interior node receives contributions from 4 cells.
+
+\subsection*{Substeps}
+\textbf{7a. Start from zero:} \texttt{system\_matrix = 0; system\_rhs = 0;} at the top of each assembly.
+
+\textbf{7b. Scatter-add} each cell's pieces. The global matrix is sparse; its pattern (including $u$--$\phi$
+coupling) was built once with \texttt{DoFTools::make\_sparsity\_pattern}. Zero-flux conditions are natural
+(already in the weak form). With Dirichlet conditions or hanging nodes, use
+\texttt{AffineConstraints::}\allowbreak\texttt{distribute\_local\_to\_global(...)} instead---the same scatter-add, plus constraints.
+
+\textbf{7c. After all cells}, \texttt{system\_matrix} is the global $\mathbf J$ and \texttt{system\_rhs} the
+global $-\mathbf R$.
+
+\textbf{7d. Solve} $\mathbf J\Delta\mathbf d=-\mathbf R$. The demo uses a direct solver (UMFPACK). $\mathbf J$
+is not symmetric, so large 3D runs would use GMRES with a preconditioner.
+
+\textbf{7e. Update:} \texttt{solution += newton\_update} gives $\mathbf d^{n+1,(k+1)}$.
+
+\textbf{7f. Check convergence and repeat} (reassemble at the new guess, compute $|\mathbf R|$). Output from the
+compiled program:
+\begin{lstlisting}[language={}]
+Newton 0: |R| = 3.93e+00
+Newton 1: |R| = 4.54e-03
+Newton 2: |R| = 2.39e-08
+Newton 3: |R| = 5.40e-14    <- below tolerance: stop
+\end{lstlisting}
+Correct digits roughly double each iteration---the signature of an exact Jacobian.
+
+\textbf{7g. Advance in time:} \texttt{old\_solution = solution}; the converged $\mathbf d^{n+1}$ becomes the new
+$\mathbf d^n$ and the first guess for the next step.
+
+%==========================================================
+\section{The whole procedure}
+
+\begin{lstlisting}[language={}]
+for each time step n:
+    old_solution = d^n;  solution = d^n               (initial guess)
+    repeat (Newton):
+        zero global J, R                                7a
+        for each cell:
+            types chosen once; fresh helper             1, 2
+            seed the cell's unknowns                    3
+            fields at quadrature points                 4
+            write residual (6a, 6b)                     5
+            read out R_cell, J_cell                     6
+            scatter-add into global J, -R               7b
+        solve J dd = -R;  d += dd                       7d, 7e
+    until |R| small                                     7f
+    d^n <- d^{n+1}                                      7g
+\end{lstlisting}
+
+\subsection*{Running the demo}
+Parameters from the paper (Table~1, Sect.~4.1): $D=1$, $\epsilon_4=0.05$, $\lambda_0=\tau_0=1$,
+$\xi=1.596$, $\Delta=-0.65$, $\Delta t=0.04$. The demo uses a smaller $100\times100$ domain, $128\times128$
+Q1 cells, no adaptivity, 10 steps ($\approx$23\,s); the seed grows steadily (solid area 78.5 $\to$ 93.9).
+For the paper's case set \texttt{L = 500}, many more steps, and add adaptive refinement.
+\begin{lstlisting}[language={}]
+mkdir build && cd build && cmake .. && make && ./phase_field_ad
+\end{lstlisting}
+
+\begin{keybox}
+\textbf{Summary.} Seed the cell's unknowns as AD numbers (step 3), compute everything from them
+(steps 4--5), and the exact cell Jacobian falls out of the residual (step 6). Assemble, solve and update
+as in any Newton solver (step 7). You write the physics once---as $\mathbf R$---and never derive
+$\mathbf J$ by hand.
+\end{keybox}
+
+\section*{References}
+{\sloppy\begin{itemize}[leftmargin=1.2em]
+\item Bhagat et al.\ (2023), \emph{Engineering with Computers} 39:2345--2363 --- Sect.~2.2 (Eqs.~5--6),
+Sect.~3.1 (deal.II implementation), Table~1.
+\item deal.II tutorial step-72 (automatic differentiation with \texttt{ResidualLinearization}) and the
+\texttt{Differentiation::AD} module documentation.
+\item Karma \& Rappel (1998), \emph{Phys.\ Rev.\ E} 57, 4323 --- source of the model parameters.
+\end{itemize}}
+
+\end{document}

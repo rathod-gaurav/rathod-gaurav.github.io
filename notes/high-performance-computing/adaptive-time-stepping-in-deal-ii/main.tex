@@ -1,0 +1,382 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage{graphicx}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\newcommand{\dd}{\mathrm{d}}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage[english]{babel}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{listings}
+\usepackage{color}
+\definecolor{dkgreen}{rgb}{0,0.5,0}
+\definecolor{gray}{rgb}{0.5,0.5,0.5}
+\definecolor{mauve}{rgb}{0.58,0,0.82}
+\lstset{frame=tb,
+  language=C++,
+  aboveskip=3mm,
+  belowskip=3mm,
+  showstringspaces=false,
+  columns=flexible,
+  basicstyle={\footnotesize\ttfamily},
+  numbers=none,
+  keywordstyle=\color{blue},
+  commentstyle=\color{dkgreen},
+  stringstyle=\color{mauve},
+  breaklines=true,
+  breakatwhitespace=true,
+  tabsize=4
+}
+
+\newtcolorbox{keybox}[1]{colback=blue!3!white,colframe=blue!45!black,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt}
+\newtcolorbox{pitfall}[1]{colback=red!3!white,colframe=red!55!black,fonttitle=\bfseries,title=#1,boxrule=0.6pt,arc=2pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textbf{Standard Operating Procedure:\\ Adaptive Time Stepping for Implicit Phase-Field Simulations} \\ \vspace{0.3cm} \textit{Reference implementation: Binary-alloy dendrite solver (Bhagat \& Rudraraju, 2023), AD-based Newton--Raphson} \\}
+\date{}
+
+\setlength{\emergencystretch}{3em}
+\begin{document}
+
+\maketitle
+
+\begin{center}
+    \large{\textbf{Prepared By} \\ Gaurav Rathod \\}
+    \vspace{1cm}
+    \textit{Reference notes -- 24 November 2026}
+\end{center}
+
+\vspace{1cm}
+\noindent\textbf{Purpose.} A step-by-step procedure for adapting the time step $\Delta t$ of a backward-Euler / Newton--Raphson phase-field solver: shrink $\Delta t$ and retry when Newton fails, grow it when steps are easy, and keep remeshing and output consistent with a variable $\Delta t$. Sections~\ref{sec:why}--\ref{sec:params} and \ref{sec:pitfalls}--\ref{sec:verify} are code-independent; Sect.~\ref{sec:review} reviews the current \texttt{Solver.tpp}, and Sect.~\ref{sec:code} gives the corrected implementation. Companion document: \emph{SOP -- Adaptive Mesh Refinement}.
+
+\pagebreak
+{\small\setlength{\parskip}{0pt}\tableofcontents}
+
+\newpage
+\newgeometry{top = 25mm, bottom = 20mm, right = 25mm, left = 25mm}
+
+%=====================================================================
+\section{Why adaptive time stepping}\label{sec:why}
+%=====================================================================
+\begin{itemize}
+    \item Backward Euler is unconditionally stable, so $\Delta t$ is limited by \emph{Newton convergence} and \emph{accuracy}, not by stability.
+    \item Dendritic growth is bursty: early transients and tip splitting need small $\Delta t$; quiet periods allow large $\Delta t$. A fixed $\Delta t$ must be chosen for the worst moment and wastes time everywhere else.
+    \item Newton divergence with a fixed $\Delta t$ ends the run (or, without a divergence check, feeds a garbage Jacobian to UMFPACK and causes an out-of-memory crash).
+\end{itemize}
+
+%=====================================================================
+\section{Concepts}\label{sec:concepts}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l L@{}}
+\toprule
+Concept & Meaning \\
+\midrule
+Trial step & An attempt to advance from $t^n$ to $t^n+\Delta t$ starting from the accepted solution $\mathbf{d}^n$ (\texttt{sol\_n}). \\
+Accept & Newton converged: set $t^{n+1}=t^n+\Delta t$, $\mathbf{d}^{n+1}=\mathbf{d}_k$ (\texttt{sol\_n = sol\_k}). \\
+Reject & Newton failed or diverged: discard $\mathbf{d}_k$, keep $t^n$ and $\mathbf{d}^n$, reduce $\Delta t$, retry. \\
+Controller & The rule that sets the next $\Delta t$; here based on the number of Newton iterations $n_{it}$ (iteration-count controller). \\
+$\Delta t_{\min},\ \Delta t_{\max}$ & Lower bound (abort below it) and upper bound (accuracy, remeshing, output). \\
+$f_{\downarrow},\ f_{\uparrow}$ & Reduction factor on rejection ($\approx0.5$) and growth factor on easy steps ($1.2$--$1.5$). \\
+$n_{easy}$, $N_{easy}$ & Iteration count regarded as ``easy'' and number of consecutive easy steps required before growing $\Delta t$. \\
+Divergence test & Early exit from Newton when the residual is not finite or exceeds a cap $R_{div}$. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keybox}{What changes in the code}
+Only the time loop in \texttt{Solver.tpp}. The residual uses the member \texttt{dt\_}, so the element/AD layer automatically assembles with the current trial $\Delta t$. Nothing in \texttt{ElementResidual}, \texttt{ComputeElement} or the AD setup changes.
+\end{keybox}
+
+%=====================================================================
+\section{Workflow}\label{sec:workflow}
+%=====================================================================
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=6mm and 10mm, every node/.style={font=\small},
+  box/.style={rectangle, rounded corners=2pt, draw=blue!50!black, fill=blue!4, align=center, minimum width=56mm, minimum height=8mm},
+  bad/.style={rectangle, rounded corners=2pt, draw=red!60!black, fill=red!4, align=center, minimum width=48mm, minimum height=8mm},
+  dec/.style={diamond, aspect=2.6, draw=orange!70!black, fill=orange!6, align=center, inner sep=1pt},
+  arr/.style={-{Stealth[length=2.5mm]}, thick}]
+\node[box] (trial) {Trial step: $\mathbf{d}_0=\mathbf{d}^n$, assemble at $t^n+\Delta t$};
+\node[box, below=of trial] (newton) {Newton iterations\\(divergence test every iteration)};
+\node[dec, below=of newton] (conv) {converged?};
+\node[bad, right=12mm of conv] (rej) {\textbf{Reject}: $\mathbf{d}_k\leftarrow\mathbf{d}^n$\\ $\Delta t\leftarrow f_{\downarrow}\Delta t$ (abort if $<\Delta t_{\min}$)};
+\node[box, below=of conv] (acc) {\textbf{Accept}: $t^{n+1}=t^n+\Delta t$, $\mathbf{d}^{n+1}=\mathbf{d}_k$};
+\node[box, below=of acc] (ctrl) {Controller: grow $\Delta t$ after $N_{easy}$ easy steps\\ (cap at $\Delta t_{\max}$, and at $t_{end}-t$)};
+\node[box, below=of ctrl] (post) {Time-based remesh and output};
+\draw[arr] (trial) -- (newton);
+\draw[arr] (newton) -- (conv);
+\draw[arr] (conv) -- node[above]{no} (rej);
+\draw[arr] (rej.north) |- (trial.east);
+\draw[arr] (conv) -- node[left]{yes} (acc);
+\draw[arr] (acc) -- (ctrl);
+\draw[arr] (ctrl) -- (post);
+\draw[arr] (post.west) -- ++(-10mm,0) |- (trial.west);
+\end{tikzpicture}
+\caption{Adaptive time stepping. Time and the accepted solution change only on the accept branch.}
+\end{figure}
+
+%=====================================================================
+\section{Step 1 -- Detect failure early}\label{sec:step1}
+%=====================================================================
+A step fails if either
+\begin{enumerate}
+    \item Newton reaches $N_{NR}$ iterations without $\|R_k\| < \epsilon_{NR}$, or
+    \item the residual is not finite or grows past a cap: $\neg\,\texttt{isfinite}(\|R_k\|)$ or $\|R_k\| > R_{div}$.
+\end{enumerate}
+Test (2) every iteration, \emph{before} calling the linear solver. A diverged iterate gives a Jacobian with entries of size $10^{100}$ or inf/NaN; factorising it wastes time and can exhaust memory (UMFPACK pivoting fill-in). Choose $R_{div}$ a few orders above the typical first residual (e.g.\ $10^{8}$ when $\|R_0\|\sim10^{4}$--$10^{5}$).
+
+%=====================================================================
+\section{Step 2 -- Reject and retry}\label{sec:step2}
+%=====================================================================
+On failure:
+\begin{enumerate}
+    \item Discard the iterate: \texttt{sol\_k = sol\_n}.
+    \item Keep the time: $t$ must still equal $t^n$. Easiest: never change $t$ before acceptance; assemble at $t+\Delta t$.
+    \item Reduce: $\Delta t \leftarrow f_{\downarrow}\Delta t$ with $f_{\downarrow}=0.5$.
+    \item Abort if $\Delta t<\Delta t_{\min}$ (e.g.\ $10^{-3}\times$ the initial $\Delta t$). Repeated collapse means the problem is not the time step (see Sect.~\ref{sec:pitfalls}).
+    \item Reset the easy-step counter.
+    \item Optional: after two consecutive rejections, also call \texttt{refine\_mesh()} on \texttt{sol\_n} (the interface may have reached under-resolved cells).
+\end{enumerate}
+
+%=====================================================================
+\section{Step 3 -- Accept}\label{sec:step3}
+%=====================================================================
+Only now: $t \leftarrow t+\Delta t$, \texttt{sol\_n = sol\_k}, increment the accepted-step counter. Store $n_{it}$, the number of Newton updates the step needed.
+
+%=====================================================================
+\section{Step 4 -- Choose the next $\Delta t$}\label{sec:step4}
+%=====================================================================
+\begin{equation}
+\Delta t^{new} =
+\begin{cases}
+\min\!\left(f_{\uparrow}\,\Delta t,\ \Delta t_{\max}\right) & \text{if the last } N_{easy} \text{ accepted steps had } n_{it}\le n_{easy},\\[2pt]
+\max\!\left(f_{\downarrow}\,\Delta t,\ \Delta t_{\min}\right) & \text{if } n_{it} \ge n_{hard} \ \text{(optional pre-emptive cut)},\\[2pt]
+\Delta t & \text{otherwise.}
+\end{cases}
+\end{equation}
+\begin{itemize}
+    \item $N_{easy}=3$--$5$ prevents grow--reject oscillations (grow, fail, halve, grow, fail \dots).
+    \item $f_{\uparrow}$ well below $1/f_{\downarrow}$ (e.g.\ $1.25$ vs.\ $2$) for the same reason.
+    \item Clip the last step so the run ends exactly at $t_{end}$: $\Delta t\leftarrow\min(\Delta t,\ t_{end}-t)$.
+\end{itemize}
+
+\subsection{Choosing $\Delta t_{\max}$}
+$\Delta t_{\max}$ is the smallest of:
+\begin{enumerate}
+    \item \textbf{Accuracy:} the interface should move less than about one finest cell per step, $\Delta t_{\max}\lesssim \Delta x_{\min}/\tilde v_{tip}$ ($\Delta x_{\min}$: finest cell size; $\tilde v_{tip}$: nondimensional tip velocity).
+    \item \textbf{Remeshing:} the interface must stay in the refined band between remeshes (Sect.~\ref{sec:amr}).
+    \item \textbf{Output:} at most the output interval $\Delta t_{out}$.
+\end{enumerate}
+
+%=====================================================================
+\section{Step 5 -- Remesh and output by time, not by step count}\label{sec:amr}\label{sec:output}
+%=====================================================================
+With a variable $\Delta t$, ``every $N$ steps'' means a different physical interval each time.
+\begin{itemize}
+    \item \textbf{Remesh} when the elapsed time since the last remesh reaches $T_r$, with
+    \begin{equation}
+        T_r \le \frac{w_b - w_i}{\tilde v_{tip}},
+    \end{equation}
+    $w_b$: half-width of the refined band, $w_i\approx2$: half-width of the visible interface (see AMR SOP, Eq.~3).
+    \item \textbf{Output} when $t$ passes the next output time $t_{out}$; then $t_{out}\leftarrow t_{out}+\Delta t_{out}$. Use a running output counter for file names and write the physical time $t$ into the \texttt{.pvd} \texttt{timestep} attribute, so ParaView shows real time.
+\end{itemize}
+
+%=====================================================================
+\section{Parameters (suggested starting values)}\label{sec:params}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}l l l@{}}
+\toprule
+Parameter & Value & Reason \\
+\midrule
+$\Delta t_0$ & $5\times10^{-4}$ & tested to converge at the start \\
+$\Delta t_{\min}$ & $10^{-7}$ & abort threshold \\
+$\Delta t_{\max}$ & $\min(\Delta x_{\min}/\tilde v_{tip},\ \Delta t_{out})$ & accuracy, output \\
+$f_{\downarrow},\ f_{\uparrow}$ & $0.5,\ 1.25$ & asymmetric to avoid oscillation \\
+$n_{easy},\ N_{easy}$ & $3,\ 3$ & grow only after a calm stretch \\
+$n_{hard}$ (optional) & $N_{NR}-2$ & pre-emptive cut \\
+$R_{div}$ & $10^{8}$ & divergence cap \\
+$N_{NR}$ & 10 & max Newton iterations \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Review of the current \texttt{Solver.tpp}}\label{sec:review}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.25}
+\small
+\begin{tabularx}{\textwidth}{@{}l L L@{}}
+\toprule
+Line(s) & Issue & Fix \\
+\midrule
+18, 52--59 & \textbf{Time drifts on rejection.} $t$ is advanced before Newton and is not rolled back when the step is rejected, so every retry adds the old $\Delta t$ to $t$ again. The frozen-temperature term $(y-\tilde vt)/\tilde l_T$ is then evaluated at the wrong time. & Advance $t$ only on acceptance; assemble at $t+\Delta t$. \\
+27--38 & \textbf{No divergence test.} A diverging step runs all $N_{NR}$ iterations and factorises garbage Jacobians (OOM risk). & Exit Newton when $\|R\|$ is not finite or $>R_{div}$. \\
+33--36 & \textbf{$\Delta t$ grows inside the Newton loop after a single easy step}, including the step right after a rejection, which invites grow/reject oscillations. & Move growth after acceptance; require $N_{easy}$ consecutive easy steps. \\
+58 & \texttt{timestep--} on an \texttt{unsigned int} works here (it goes 1$\to$0$\to$1), but is fragile and makes \texttt{NT\_} count accepted steps with an unknown final time. & Loop on time (\texttt{while (t < t\_end)}), count accepted steps separately. \\
+64 & Remesh every 50 \emph{steps}: with growing $\Delta t$ the interface can leave the refined band. & Remesh by elapsed time $T_r$. \\
+66--67 & Output every 10 steps (irregular in time) and named \texttt{\{"u","phi"\}} while line 15 uses \texttt{\{"uc","phi"\}}. & Output by time; use \texttt{"uc"} consistently. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================
+\section{Corrected implementation}\label{sec:code}
+%=====================================================================
+{\raggedright New members (declare in \texttt{BinaryAlloy.hpp}, set from \texttt{main.cpp}): \texttt{t\_end\_}, \texttt{dt\_min\_}, \texttt{dt\_max\_}, \texttt{dt\_reduction\_factor\_}, \texttt{dt\_increase\_factor\_}, \texttt{n\_iter\_easy\_}, \texttt{n\_easy\_required\_}, \texttt{residual\_div\_}, \texttt{T\_remesh\_}, \texttt{dt\_output\_}.\par}
+\begin{lstlisting}
+#pragma once
+#include "AssembleSystem.tpp"
+#include <cmath>
+
+template <unsigned int Nsd, unsigned int BfOrder>
+void BinaryAlloy<Nsd,BfOrder>::solve(){
+    std::cout << "Initiating solver..." << std::endl;
+
+    double t = 0.0;                         //time of the last ACCEPTED solution sol_n
+    double t_last_remesh = 0.0;
+    double t_next_output = dt_output_;
+    unsigned int n_accepted = 0, n_easy = 0, n_output = 0, n_reject_in_row = 0;
+
+    std::ofstream pvd_output(output_writer_.get_output_dir() + "/final_solution.pvd");
+    output_writer_.initiate_pvd(pvd_output);
+    output_writer_.write_vtu_and_pvd(dof_handler, sol_n, {"uc", "phi"}, n_output++, pvd_output);
+
+    while (t < t_end_ - 1e-12){
+        dt_ = std::min(dt_, t_end_ - t);    //do not step past t_end
+        sol_k = sol_n;                      //initial guess
+
+        //---------------- Newton ----------------
+        bool converged = false;
+        unsigned int n_iter = 0;
+        for (unsigned int k = 0; k < N_NR_; ++k){
+            assemble_system(t + dt_);       //residual at the NEW time level
+            const double error = NR_residual.l2_norm();
+            std::cout << "t: " << t + dt_ << " | dt: " << dt_ << " | iteration: " << k
+                      << " | residual: " << error << std::endl;
+
+            if (!std::isfinite(error) || error > residual_div_) break;   //diverging: give up early
+            if (error < epsilon_NR_){ converged = true; n_iter = k; break; }
+
+            NR_residual *= -1.0;
+            NR_update = 0.0;
+            SparseDirectUMFPACK directsolver;
+            directsolver.initialize(NR_jacobian);
+            directsolver.vmult(NR_update, NR_residual);
+            constraints.distribute(NR_update);
+            sol_k += NR_update;
+        }
+
+        //---------------- reject ----------------
+        if (!converged){
+            sol_k = sol_n;                  //discard; t is unchanged
+            dt_ *= dt_reduction_factor_;
+            n_easy = 0;
+            ++n_reject_in_row;
+            std::cout << "REJECT: reducing dt to " << dt_ << std::endl;
+            if (dt_ < dt_min_){ std::cerr << "dt below dt_min, abort!" << std::endl; break; }
+            if (n_reject_in_row == 2){ refine_mesh(); t_last_remesh = t; }   //optional
+            continue;
+        }
+
+        //---------------- accept ----------------
+        t += dt_;
+        sol_n = sol_k;
+        ++n_accepted;
+        n_reject_in_row = 0;
+        std::cout << "ACCEPT step " << n_accepted << " | t = " << t << " | Newton its = " << n_iter << std::endl;
+
+        //---------------- controller ----------------
+        n_easy = (n_iter <= n_iter_easy_) ? n_easy + 1 : 0;
+        if (n_easy >= n_easy_required_){
+            dt_ = std::min(dt_increase_factor_*dt_, dt_max_);
+            n_easy = 0;
+        }
+
+        //---------------- remesh / output by time ----------------
+        if (t - t_last_remesh >= T_remesh_){ refine_mesh(); t_last_remesh = t; }
+        if (t >= t_next_output - 1e-12){
+            output_writer_.write_vtu_and_pvd(dof_handler, sol_n, {"uc", "phi"}, n_output++, pvd_output);
+            t_next_output += dt_output_;
+        }
+    }
+
+    output_writer_.finish_pvd(pvd_output);
+    std::cout << "Solve completed: t = " << t << ", accepted steps = " << n_accepted << std::endl;
+}
+\end{lstlisting}
+\noindent\textbf{Output time in ParaView.} \texttt{write\_vtu\_and\_pvd} currently writes the integer passed to it into the \texttt{.pvd} \texttt{timestep} attribute. To show physical time, add a \texttt{double time} argument and write it there, keeping the integer for the file name.
+
+%=====================================================================
+\section{Pitfalls checklist}\label{sec:pitfalls}
+%=====================================================================
+\begin{pitfall}{Common mistakes}
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Advancing $t$ before acceptance} (time drift on every rejection).
+    \item \textbf{Not resetting \texttt{sol\_k}} to \texttt{sol\_n} after a rejection: the retry starts from a garbage iterate.
+    \item \textbf{Using a local copy of $\Delta t$} in the residual instead of the member \texttt{dt\_}: the residual keeps the old $\Delta t$ while the controller changes another variable.
+    \item \textbf{Growing $\Delta t$ too eagerly} (single easy step, $f_{\uparrow}\ge 1/f_{\downarrow}$): grow/reject oscillation, visible as alternating ACCEPT/REJECT lines.
+    \item \textbf{Step-count-based remeshing/output} with variable $\Delta t$.
+    \item \textbf{$\Delta t$ collapsing to $\Delta t_{\min}$}: the time step is not the cause. Typical causes in this model: $\phi$ overshoot above 1 (under-resolved interface, Sect.~3 of the AMR SOP), interface outside the refined band, or a residual/Jacobian bug (run \texttt{verify\_jacobian}).
+    \item \textbf{Absolute Newton tolerance with variable $\Delta t$:} the residual contains $1/\Delta t$ terms, so its scale changes with $\Delta t$. If convergence becomes erratic after large $\Delta t$ changes, use a relative criterion, $\|R_k\| < \max(\epsilon_{NR},\ 10^{-8}\|R_0\|)$.
+\end{enumerate}
+\end{pitfall}
+
+%=====================================================================
+\section{Verification}\label{sec:verify}
+%=====================================================================
+\begin{enumerate}
+    \item \textbf{Fixed-$\Delta t$ limit.} Set $f_{\uparrow}=1$ and make $\Delta t_0$ small enough that no rejection occurs: results must match the previous fixed-$\Delta t$ run exactly.
+    \item \textbf{Forced rejection.} Start with a $\Delta t$ known to diverge (e.g.\ $0.005$): the log must show REJECT lines, $t$ must not advance during them, and the run must continue.
+    \item \textbf{Accuracy.} On a small domain compare adaptive $\Delta t$ with a fixed small $\Delta t$: solid fraction and tip position versus \emph{time} should agree within a few percent.
+    \item \textbf{Monitors:} print $t$, $\Delta t$, Newton iterations, rejections, $\max\phi$, and total solute every step; plot $\Delta t(t)$ after the run.
+\end{enumerate}
+
+%=====================================================================
+\section{Nomenclature}
+%=====================================================================
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\small
+\begin{tabularx}{\textwidth}{@{}l L l L@{}}
+\toprule
+Symbol & Meaning & Symbol & Meaning \\
+\midrule
+$t,\ t^n$ & time; time of accepted step $n$ & $t_{end}$ & final time \\
+$\Delta t$ & current (trial) time step & $\Delta t_0$ & initial time step \\
+$\Delta t_{\min},\ \Delta t_{\max}$ & time-step bounds & $f_{\downarrow},\ f_{\uparrow}$ & reduction / growth factors \\
+$\mathbf{d}^n$ & accepted solution (\texttt{sol\_n}) & $\mathbf{d}_k$ & Newton iterate (\texttt{sol\_k}) \\
+$R_k$ & residual at Newton iteration $k$ & $\epsilon_{NR}$ & Newton tolerance \\
+$R_{div}$ & divergence cap on $\|R_k\|$ & $N_{NR}$ & max Newton iterations \\
+$n_{it}$ & Newton updates used by a step & $n_{easy},\ n_{hard}$ & easy / hard iteration thresholds \\
+$N_{easy}$ & consecutive easy steps before growing & $T_r$ & remesh time interval \\
+$\Delta t_{out}$ & output time interval & $\Delta x_{\min}$ & finest cell size \\
+$\tilde v_{tip}$ & nondimensional tip velocity & $w_b,\ w_i$ & band / interface half-width \\
+$y,\ \tilde v,\ \tilde l_T$ & position, pulling velocity, thermal length (nondim.) & $\phi$ & phase field \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
