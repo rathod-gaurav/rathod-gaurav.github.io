@@ -38,6 +38,14 @@
           "tex": "notes/metal-additive-manufacturing/solidification/main.tex",
           "visible": true,
           "children": []
+        },
+        {
+          "id": "calphad-study-guide",
+          "title": "Calphad Study Guide",
+          "summary": "Calphad Notes",
+          "tex": "notes/metal-additive-manufacturing/calphad-study-guide/main.tex",
+          "visible": true,
+          "children": []
         }
       ]
     },
