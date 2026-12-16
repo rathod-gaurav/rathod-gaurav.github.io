@@ -36,6 +36,11 @@ environments (`theorem`, `lemma`, `definition`, `proof`, `\newtheorem`...), `fig
 `\href`, `\url`, `\textbf`, `\emph`, ... TikZ is not rendered: export diagrams as images. Browsers can't
 display PDF figures, so export figures as PNG/JPG/SVG (`\includegraphics{fig.pdf}` loads `fig.png`).
 
+**Figures:** in the admin, open a topic's **Figures / files…**. It lists every image the `.tex` uses
+(found / missing). Click **Upload figures…** and select all the images at once: each one is matched to its
+`\includegraphics` by file name and saved at the path the `.tex` expects (subfolders and `\graphicspath`
+included). Uploading a `.tex` that uses missing images opens this dialog automatically.
+
 ## Admin
 
 Open **https://rathod-gaurav.github.io/admin/**.

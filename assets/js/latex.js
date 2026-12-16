@@ -171,9 +171,41 @@
     return parts;
   }
 
+  /** First folder named in \graphicspath{{dir/}...}, or "". */
+  function graphicsDir(tex) {
+    const m = /^[^%\n]*\\graphicspath\s*\{\s*\{([^}]*)\}/m.exec(tex || "");
+    if (!m) return "";
+    let d = m[1].trim().replace(/^\.\//, "");
+    return d && !d.endsWith("/") ? d + "/" : d;
+  }
+
+  /** The path (relative to the .tex file) the browser will load for \includegraphics{arg}. */
+  function figurePath(arg, gdir = "") {
+    let p = String(arg).trim().replace(/^\.\//, "");
+    if (/^(https?:|data:|\/)/.test(p)) return p;
+    if (!/\.[a-z0-9]{2,4}$/i.test(p)) p += ".png";
+    p = p.replace(/\.(pdf|eps|ps)$/i, ".png");
+    return gdir + p;
+  }
+
+  /** All figure paths a .tex file references (relative to its folder), in order, no duplicates. */
+  function figures(tex) {
+    const src = String(tex || "").replace(/(^|[^\\])%.*$/gm, "$1");
+    const gdir = graphicsDir(src);
+    const out = [];
+    const re = /\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g;
+    let m;
+    while ((m = re.exec(src))) {
+      const p = figurePath(m[1], gdir);
+      if (!/^(https?:|data:|\/)/.test(p) && !out.includes(p)) out.push(p);
+    }
+    return out;
+  }
+
   /* ----------------------------- renderer ----------------------------- */
   function render(tex, options = {}) {
     const baseUrl = options.baseUrl || "";
+    const gdir = graphicsDir(String(tex || "").replace(/(^|[^\\])%.*$/gm, "$1"));
     const idPrefix = options.idPrefix || "";
     const stash = [];          // raw HTML restored at the end (math, code)
     const put = (html) => "\u0001" + (stash.push(html) - 1) + "\u0001";
@@ -425,9 +457,7 @@
         }
         case "includegraphics": {
           const r = readArgs(s, j, 1, true);
-          let path = unesc(r.args[0]).trim();
-          if (!/\.[a-z0-9]{2,4}$/i.test(path)) path += ".png";
-          path = path.replace(/\.(pdf|eps)$/i, ".png");
+          const path = figurePath(unesc(r.args[0]), gdir);
           let style = "";
           const w = r.opt && /width\s*=\s*([\d.]+)\s*\\(textwidth|linewidth|columnwidth)/.exec(r.opt);
           if (w) style = ` style="width:${Math.min(100, parseFloat(w[1]) * 100)}%"`;
@@ -656,5 +686,5 @@
     return { title: doc.title, parts: out.map((p) => ({ ...p, text: p.text.replace(/\s+/g, " ").trim() })) };
   }
 
-  global.LatexRenderer = { render, textBySection, slugify };
+  global.LatexRenderer = { render, textBySection, slugify, figures };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -473,17 +473,69 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
     const txt = await readFileText(f);
     topic.tex ||= topicDir(card.id, path) + "main.tex";
     stage(topic.tex, utf8ToB64(txt), { text: txt });
-    toast(`Staged <b>${f.name}</b> as <code>${topic.tex}</code>. Upload any figures it uses with “Files…”.`);
     renderTab();
+    const missing = LatexRenderer.figures(txt).filter((r) => !fileExists(dirOf(topic.tex) + r));
+    if (missing.length && !S.offline) {
+      toast(`Staged <b>${f.name}</b>. It uses ${missing.length} image${missing.length === 1 ? "" : "s"} that ${missing.length === 1 ? "isn't" : "aren't"} uploaded yet.`);
+      filesDialog(card, topic, path);
+    } else toast(`Staged <b>${f.name}</b> as <code>${topic.tex}</code>.`);
   }
 
-  function filesDialog(card, topic, path) {
+  const IMG_RE = /\.(png|jpe?g|gif|svg|webp|avif)$/i;
+  const stem = (p) => p.split("/").pop().replace(/\.[^.]+$/, "").toLowerCase();
+  const fileExists = (p) => S.uploads.has(p) || (S.tree.has(p) && !S.deletes.has(p));
+
+  /** Files under `dir` (including figure subfolders), excluding subtopic folders. */
+  function filesUnder(dir, topic) {
+    const kids = new Set((topic.children || []).map((c) => c.id + "/"));
+    const keep = (p) => p.startsWith(dir) && ![...kids].some((k) => p.slice(dir.length).startsWith(k));
+    const out = new Set();
+    for (const p of S.tree) if (keep(p) && !S.deletes.has(p)) out.add(p);
+    for (const p of S.uploads.keys()) if (keep(p)) out.add(p);
+    return [...out].sort();
+  }
+
+  /** Stage image files for the figures a .tex references, matching by file name. */
+  async function uploadFigures(dir, refs, files) {
+    const byStem = new Map(refs.map((r) => [stem(r), r]));
+    let matched = 0;
+    const loose = [];
+    for (const f of files) {
+      const ref = byStem.get(stem(f.name));
+      if (ref) { stage(dir + ref, await readFileB64(f)); matched++; }
+      else loose.push(f);
+    }
+    if (loose.length) await uploadInto(dir, loose);
+    return { matched, loose: loose.length };
+  }
+
+  async function filesDialog(card, topic, path) {
     const dir = topic.tex ? dirOf(topic.tex) : topicDir(card.id, path);
+    const refs = LatexRenderer.figures(await getTex(topic));
+    const figEl = h("div", { class: "file-list" });
     const listEl = h("div", { class: "file-list" });
+    const thumbOrIcon = (p) => (IMG_RE.test(p) ? h("img", { src: resolve(p), class: "thumb" }) : h("span", { class: "file-icon" }, "📄"));
+    const missingBadge = h("span", { class: "badge danger" });
     const draw = () => {
-      const files = filesIn(dir);
+      const missing = refs.filter((r) => !fileExists(dir + r)).length;
+      missingBadge.textContent = `${missing} missing`;
+      missingBadge.hidden = !missing || S.offline;
+      figEl.replaceChildren(...(refs.length ? refs.map((r) => {
+        const p = dir + r, ok = fileExists(p);
+        return h("div", { class: "file-row" },
+          ok ? thumbOrIcon(p) : h("span", { class: "file-icon" }, "🖼"),
+          h("code", {}, r),
+          S.offline ? h("span", { class: "badge" }, "log in to check") : ok ? h("span", { class: "badge " + (S.uploads.has(p) ? "warn" : "ok") }, S.uploads.has(p) ? "unpublished" : "found") : h("span", { class: "badge danger" }, "missing"),
+          h("button", { type: "button", class: "btn sm", onclick: async () => {
+            const [f] = await pickFiles({ accept: "image/*" });
+            if (!f) return;
+            stage(p, await readFileB64(f));
+            draw(); renderTab();
+          } }, ok ? "Replace…" : "Upload…"));
+      }) : [h("div", { class: "hint" }, "The .tex file doesn't reference any images (\\includegraphics).")]));
+      const files = filesUnder(dir, topic);
       listEl.replaceChildren(...(files.length ? files.map((p) => h("div", { class: "file-row" },
-        /\.(png|jpe?g|gif|svg|webp)$/i.test(p) ? h("img", { src: resolve(p), class: "thumb" }) : h("span", { class: "file-icon" }, "📄"),
+        thumbOrIcon(p),
         h("code", {}, p.slice(dir.length)), S.uploads.has(p) ? h("span", { class: "badge warn" }, "unpublished") : null,
         h("button", { type: "button", class: "icon danger", title: "Delete file", onclick: () => {
           if (!confirm(`Delete ${p}?`)) return;
@@ -495,8 +547,21 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
     };
     draw();
     modal(`Files — ${topic.title}`, h("div", { class: "stack" },
-      h("p", { class: "hint" }, "Folder: ", h("code", {}, dir), ". Figures referenced in the .tex file with \\includegraphics{figure.png} are looked up in this folder. Browsers cannot show PDF/EPS figures: export them as PNG, JPG or SVG (\\includegraphics{fig.pdf} is automatically mapped to fig.png)."),
-      h("div", {}, h("button", { type: "button", class: "btn", onclick: async () => { const fs = await pickFiles({ multiple: true }); await uploadInto(dir, fs); draw(); } }, "Upload files…")),
+      h("div", { class: "subhead" }, `Figures used by the .tex file (${refs.length})`),
+      h("p", { class: "hint" }, "Select all the images at once with “Upload figures…”: each one is matched to its \\includegraphics by file name (so plot.png fills figures/plot.png) and saved where the .tex expects it. Browsers can't show PDF/EPS figures, so export those as PNG with the same name (\\includegraphics{mesh.pdf} loads mesh.png)."),
+      h("div", { class: "btn-row" },
+        h("button", { type: "button", class: "btn primary", onclick: async () => {
+          const fs = await pickFiles({ accept: "image/*", multiple: true });
+          if (!fs.length) return;
+          const r = await uploadFigures(dir, refs, fs);
+          toast(`Matched ${r.matched} figure${r.matched === 1 ? "" : "s"}` + (r.loose ? `; ${r.loose} other file${r.loose === 1 ? "" : "s"} added to the folder.` : "."));
+          draw(); renderTab();
+        } }, "Upload figures…"),
+        missingBadge),
+      figEl,
+      h("div", { class: "subhead" }, "All files in this topic's folder"),
+      h("p", { class: "hint" }, "Folder: ", h("code", {}, dir)),
+      h("div", {}, h("button", { type: "button", class: "btn", onclick: async () => { const fs = await pickFiles({ multiple: true }); await uploadInto(dir, fs); draw(); renderTab(); } }, "Upload other files…")),
       listEl));
   }
 
@@ -515,7 +580,7 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
         h("div", { class: "btn-row" },
           h("button", { type: "button", class: "btn primary", onclick: () => editTex(card, topic, path) }, hasTex ? "Edit LaTeX" : "Write LaTeX"),
           h("button", { type: "button", class: "btn", onclick: () => uploadTex(card, topic, path) }, hasTex ? "Replace .tex file…" : "Upload .tex file…"),
-          h("button", { type: "button", class: "btn", onclick: () => filesDialog(card, topic, path) }, "Files / figures…"),
+          h("button", { type: "button", class: "btn", onclick: () => filesDialog(card, topic, path) }, "Figures / files…"),
           h("button", { type: "button", class: "btn", onclick: () => previewTopic(card, topic, path) }, "Preview")),
         h("div", { class: "subhead" }, "Subtopics"),
         h("div", { class: "tree" }, kids.map((k, j) => topicNode(card, kids, k, j, [...path, k.id], depth + 1, redraw))),
