@@ -171,6 +171,22 @@
     return parts;
   }
 
+  /* ------------------------------ TikZ -------------------------------- */
+  const TIKZ_RE = /\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g;
+  const TIKZ_DIR = "_tikz/";
+  // FNV-1a (32-bit) over UTF-8 bytes; two seeds give a 16-hex-digit fingerprint.
+  function fnv1a(str, seed) {
+    const bytes = new TextEncoder().encode(str);
+    let h = seed >>> 0;
+    for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 16777619) >>> 0; }
+    return h.toString(16).padStart(8, "0");
+  }
+  function tikzHash(preamble, picture) {
+    const norm = (x) => x.replace(/\s+/g, " ").trim();
+    const key = norm(preamble) + "\n" + norm(picture);
+    return fnv1a(key, 0x811c9dc5) + fnv1a(key, 0x9747b28c);
+  }
+
   /** First folder named in \graphicspath{{dir/}...}, or "". */
   function graphicsDir(tex) {
     const m = /^[^%\n]*\\graphicspath\s*\{\s*\{([^}]*)\}/m.exec(tex || "");
@@ -240,6 +256,22 @@
     // 2. Comments.
     src = src.replace(/^[ \t]*%.*\n/gm, "");
     src = src.replace(/(^|[^\\])%.*$/gm, "$1");
+
+    // 2b. TikZ: a GitHub Action (scripts/build_tikz.py) compiles every tikzpicture to
+    //     <tex folder>/_tikz/<fingerprint>.svg. The fingerprint here must match that script.
+    {
+      const bd0 = src.indexOf("\\begin{document}");
+      const preamble = bd0 === -1 ? "" : src.slice(0, bd0);
+      const head = bd0 === -1 ? "" : preamble;
+      const rest = bd0 === -1 ? src : src.slice(bd0);
+      src = head + rest.replace(TIKZ_RE, (pic) => {
+        const svg = TIKZ_DIR + tikzHash(preamble, pic) + ".svg";
+        return "\n\n" + block(put(
+          `<div class="tex-tikz missing"><img src="${escAttr(baseUrl + svg)}" alt="TikZ diagram" ` +
+          `onload="this.parentNode.classList.remove('missing')" onerror="this.parentNode.classList.add('missing')">` +
+          `<div class="tex-unsupported">TikZ diagram — it is compiled on GitHub after you publish and appears here a few minutes later.</div></div>`)) + "\n\n";
+      });
+    }
 
     // 3. Preamble: macros, theorem names, title/author.
     let body = src;
@@ -671,7 +703,7 @@
     const doc = render(tex, {});
     const div = document.createElement("div");
     div.innerHTML = doc.html;
-    div.querySelectorAll(".math-display, .tex-code, .tex-footnotes").forEach((n) => n.remove());
+    div.querySelectorAll(".math-display, .tex-code, .tex-footnotes, .tex-tikz").forEach((n) => n.remove());
     div.querySelectorAll(".math-inline").forEach((n) => { n.textContent = n.textContent.replace(/^\\\(|\\\)$/g, ""); });
     div.querySelectorAll(".sec-num").forEach((n) => { n.textContent += " "; });
     const out = [];

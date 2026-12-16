@@ -1,0 +1,73 @@
+# Compiles every tikzpicture in notes/**/*.tex to SVG (see scripts/build_tikz.py)
+# and commits the result, so the Notes pages can show the diagrams.
+name: Compile TikZ diagrams
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "notes/**/*.tex"
+      - "scripts/build_tikz.py"
+      - ".github/workflows/tikz.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: tikz
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for diagrams to build
+        id: check
+        run: |
+          out=$(python3 scripts/build_tikz.py --check)
+          echo "$out"
+          if [ -n "$(echo "$out" | grep -E '^would (build|remove)')" ]; then echo "work=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install LaTeX
+        if: steps.check.outputs.work == 'yes'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-pictures \
+            texlive-fonts-recommended texlive-fonts-extra texlive-science poppler-utils
+
+      - name: Compile diagrams
+        id: build
+        if: steps.check.outputs.work == 'yes'
+        run: |
+          set +e
+          python3 scripts/build_tikz.py
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Commit SVGs
+        if: steps.check.outputs.work == 'yes'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A notes
+          if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
+          git commit -m "Compile TikZ diagrams"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push origin HEAD:main && break
+            sleep $((i * 5))
+          done
+          # Pushes made with GITHUB_TOKEN may not start a Pages build on their own.
+          curl -sS -X POST -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true
+
+      - name: Report failed diagrams
+        if: steps.build.outputs.status != '' && steps.build.outputs.status != '0'
+        run: |
+          echo "::error::Some TikZ diagrams failed to compile; see the 'Compile diagrams' step above."
+          exit 1

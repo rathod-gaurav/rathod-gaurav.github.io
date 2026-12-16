@@ -276,3 +276,7 @@ sub.tex { font-size: 1em; vertical-align: -0.5ex; margin-left: -0.1667em; margin
 blockquote { margin: 0.8rem 0; padding: 0.4rem 1rem; background: #f7f7f7; border-left: 6px solid #ccc; }
 .doc-content mark.find { background: #ffe58a; }
 .doc-content .tex-title h1 { display: none; }
+.tex-tikz { text-align: center; margin: 1rem 0; overflow-x: auto; }
+.tex-tikz img { max-width: 100%; height: auto; border-radius: 0; display: inline-block; }
+.tex-tikz .tex-unsupported, .tex-tikz.missing img { display: none; }
+.tex-tikz.missing .tex-unsupported { display: block; }

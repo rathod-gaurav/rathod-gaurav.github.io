@@ -117,9 +117,18 @@
   async function commitFiles(files, message) {
     const ref = await gh(`${repoPath()}/git/ref/heads/${encodeURIComponent(S.repo.branch)}`);
     const parent = ref.object.sha;
-    if (S.headSha && parent !== S.headSha &&
-        !confirm("The repository changed since you opened the admin page (e.g. a commit from another device).\n\nPublishing will overwrite the site content files with your version. Continue?")) {
-      throw new Error("Publishing cancelled.");
+    if (S.headSha && parent !== S.headSha) {
+      // Only warn when someone else changed a file we are about to write
+      // (the TikZ workflow's own commits only add SVGs, so they never conflict).
+      let clash = null;
+      try {
+        const cmp = await gh(`${repoPath()}/compare/${S.headSha}...${parent}`);
+        const ours = new Set(files.map((f) => f.path));
+        clash = (cmp.files || []).map((f) => f.filename).filter((p) => ours.has(p));
+      } catch (e) { clash = ["(could not compare)"]; }
+      if (clash.length && !confirm(`These files changed on GitHub since you opened the admin page (e.g. from another device):\n\n${clash.join("\n")}\n\nPublishing will overwrite them with your version. Continue?`)) {
+        throw new Error("Publishing cancelled.");
+      }
     }
     const base = await gh(`${repoPath()}/git/commits/${parent}`);
     const tree = [];
@@ -488,7 +497,7 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
   /** Files under `dir` (including figure subfolders), excluding subtopic folders. */
   function filesUnder(dir, topic) {
     const kids = new Set((topic.children || []).map((c) => c.id + "/"));
-    const keep = (p) => p.startsWith(dir) && ![...kids].some((k) => p.slice(dir.length).startsWith(k));
+    const keep = (p) => p.startsWith(dir) && !p.slice(dir.length).startsWith("_tikz/") && ![...kids].some((k) => p.slice(dir.length).startsWith(k));
     const out = new Set();
     for (const p of S.tree) if (keep(p) && !S.deletes.has(p)) out.add(p);
     for (const p of S.uploads.keys()) if (keep(p)) out.add(p);

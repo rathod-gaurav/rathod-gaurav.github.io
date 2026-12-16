@@ -33,8 +33,17 @@ pages render themselves from JSON data.
 `\newcommand`, `\def`, `\DeclareMathOperator`, `itemize`/`enumerate`/`description`, theorem-like
 environments (`theorem`, `lemma`, `definition`, `proof`, `\newtheorem`...), `figure` + `\includegraphics`
 + `\caption`, `table`/`tabular`, `verbatim`/`lstlisting`, `\footnote`, `\cite` + `thebibliography`,
-`\href`, `\url`, `\textbf`, `\emph`, ... TikZ is not rendered: export diagrams as images. Browsers can't
+`\href`, `\url`, `\textbf`, `\emph`, ... Browsers can't
 display PDF figures, so export figures as PNG/JPG/SVG (`\includegraphics{fig.pdf}` loads `fig.png`).
+
+**TikZ:** `tikzpicture`s are compiled with a real LaTeX installation by the GitHub Action
+`.github/workflows/tikz.yml` (script: `scripts/build_tikz.py`) after every push that changes a `.tex`.
+Each diagram becomes `<topic folder>/_tikz/<fingerprint>.svg`; the page shows a placeholder until it exists
+(a few minutes after publishing). The diagram is compiled with the document's own preamble (packages,
+`\usetikzlibrary`, `\tikzset`, colours, macros; page-layout packages such as `geometry` are skipped), so
+it uses the same fonts and styles. If one fails to compile, the Action run is marked failed: open the
+repository's **Actions** tab to see the LaTeX error. The admin preview shows a diagram once it has been
+compiled; new or edited diagrams appear after you publish.
 
 **Figures:** in the admin, open a topic's **Figures / files…**. It lists every image the `.tex` uses
 (found / missing). Click **Upload figures…** and select all the images at once: each one is matched to its
