@@ -120,6 +120,14 @@
           "tex": "notes/high-performance-computing/adaptive-time-stepping-in-deal-ii/main.tex",
           "visible": true,
           "children": []
+        },
+        {
+          "id": "calphad-kks-framework-apis",
+          "title": "Calphad-KKS Framework APIs",
+          "summary": "Documentation of Calphad + KKS Framework APIs",
+          "tex": "notes/high-performance-computing/calphad-kks-framework-apis/main.tex",
+          "visible": true,
+          "children": []
         }
       ]
     },
