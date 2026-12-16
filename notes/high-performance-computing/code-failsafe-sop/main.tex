@@ -1,0 +1,483 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage{graphicx}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage[english]{babel}
+\usepackage{listings}
+\usepackage{color}
+\usepackage[hidelinks]{hyperref}
+\definecolor{dkgreen}{rgb}{0,0.6,0}
+\definecolor{gray}{rgb}{0.5,0.5,0.5}
+\definecolor{mauve}{rgb}{0.58,0,0.82}
+\lstset{frame=tb,
+  aboveskip=3mm,
+  belowskip=3mm,
+  showstringspaces=false,
+  columns=fixed,
+  basewidth=0.52em,
+  basicstyle={\footnotesize\ttfamily},
+  numbers=none,
+  numberstyle=\tiny\color{gray},
+  keywordstyle=\color{blue},
+  commentstyle=\color{dkgreen},
+  stringstyle=\color{mauve},
+  breaklines=true,
+  breakatwhitespace=false,
+  tabsize=3,
+  upquote=true,
+  keepspaces=true
+}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\setlength{\LTpre}{0.4em}
+\setlength{\LTpost}{0.4em}
+\renewcommand{\arraystretch}{1.25}
+\setcounter{tocdepth}{2}
+\hypersetup{pdftitle={SOP: Adding Failsafe Checkpoint/Restart to a Simulation Code}, pdfauthor={Gaurav Rathod}}
+\sloppy
+
+\title{\textbf{\textit{SOP: Adding Failsafe Checkpoint/Restart to a Simulation Code}} \\}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+\vspace{-1.5cm}
+\begin{center}
+    \large{\textbf{Prepared By} \\ Gaurav Rathod \\}
+    \vspace{1cm}
+    \textit{11 December 2026} \\
+\end{center}
+
+\pagebreak
+\tableofcontents
+
+\newpage
+\newgeometry{top = 25mm, bottom = 20mm, right = 25mm, left = 25mm}
+
+\section{Purpose and scope}
+Follow these nine steps to add checkpoint/restart to any time-stepping deal.II code. Once done, a run survives crashes, the 7-day SLURM walltime and corrupt files, and resumes from its last accepted timestep with results identical bit-for-bit to an uninterrupted run.
+
+\begin{itemize}
+  \item \textbf{Applies to:} codes with a time loop, a serial \texttt{Triangulation} (fixed or adaptively refined) and \texttt{Vector\textless{}double\textgreater{}} solutions, run on SLURM.
+  \item \textbf{Reference implementation:} \texttt{implicit\_\allowbreak{}binaryalloy} (binary alloy dendrite solver). Every code snippet below comes from it.
+  \item \textbf{Not covered as-is:} \texttt{parallel::distributed::Triangulation}. For those, replace the mesh part with deal.II's built-in \texttt{save(\allowbreak{})}/\texttt{load(\allowbreak{})}; the rest of this SOP still applies.
+  \item \textbf{Effort:} about one hour per code, most of it in Step 2 (deciding what to save) and Step 9 (verifying).
+\end{itemize}
+
+\section{Prerequisites}
+You need the four framework files from \texttt{implicit\_\allowbreak{}binaryalloy\_\allowbreak{}failsafe.\allowbreak{}zip}, plus a toolchain that already builds deal.II codes.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.227\textwidth}>{\raggedright\arraybackslash}p{0.563\textwidth}>{\raggedright\arraybackslash}p{0.120\textwidth}}
+\toprule
+\textbf{File} & \textbf{Role} & \textbf{Edit per code?} \\
+\midrule
+\endhead
+\texttt{include/\allowbreak{}failsafe/\allowbreak{}Failsafe.\allowbreak{}hpp} & Generic core: \texttt{Record}, \texttt{Checkpointer}, \texttt{PvdLog}, exit codes. No deal.II dependency. & No \\
+\texttt{include/\allowbreak{}failsafe/\allowbreak{}DealiiState.\allowbreak{}hpp} & Saves and restores an adaptive mesh plus solution vectors. & No \\
+\texttt{include/\allowbreak{}Checkpointing.\allowbreak{}tpp} & Lists what this code saves. The only problem-specific file. & Yes (Step 4) \\
+\texttt{run\_\allowbreak{}failsafe.\allowbreak{}sh} & SLURM driver: forwards signals, restarts after crashes, resubmits. & Settings only (Step 8) \\
+\bottomrule
+\end{longtable}
+}
+
+Requirements:
+
+\begin{itemize}
+  \item C++17 and deal.II 9.3 or newer (uses \texttt{CellId::get\_\allowbreak{}child\_\allowbreak{}indices(\allowbreak{})} and \texttt{DoFHandler::reinit(\allowbreak{})}). Tested on 9.5; the cluster runs 9.7.1.
+  \item Boost serialization, which ships with every deal.II install.
+  \item A SLURM cluster that honours \texttt{\#SBATCH -{}-{}signal}. If yours does not, the built-in time budget covers it.
+  \item \texttt{include\_\allowbreak{}directories(\allowbreak{}\textquotedbl{}include\textquotedbl{})} in \texttt{CMakeLists.\allowbreak{}txt} (already there in your template).
+\end{itemize}
+
+\section{Step 1: Copy the framework into the project}
+Copy three items from the reference code into the new project; nothing else changes in the build.
+
+\begin{lstlisting}[language=bash]
+cp -r implicit_binaryalloy/include/failsafe  <new_code>/include/
+cp    implicit_binaryalloy/run_failsafe.sh    <new_code>/
+cp    implicit_binaryalloy/include/Checkpointing.tpp <new_code>/include/   # template for Step 4
+\end{lstlisting}
+\begin{itemize}
+  \item Do not edit \texttt{Failsafe.\allowbreak{}hpp} or \texttt{DealiiState.\allowbreak{}hpp}. Keeping them identical across codes means a fix in one place can be copied everywhere.
+  \item No \texttt{CMakeLists.\allowbreak{}txt} change is needed: both headers are header-only and Boost comes with deal.II.
+\end{itemize}
+
+\section{Step 2: Inventory the state the next timestep needs}
+Save exactly what the next timestep reads and cannot rebuild from constants. Miss one item and the restart silently diverges; save too much and checkpoints get slow.
+
+The test for each member variable: \textit{if I reset this to its initial value at the top of a timestep, would that step compute something different?} Yes means save it.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.158\textwidth}>{\raggedright\arraybackslash}p{0.367\textwidth}>{\raggedright\arraybackslash}p{0.386\textwidth}}
+\toprule
+\textbf{Category} & \textbf{Typical members} & \textbf{How to save it} \\
+\midrule
+\endhead
+Time-loop scalars & \texttt{timestep}, \texttt{t}, \texttt{dt\_\allowbreak{}} (adaptive dt changes it) & \texttt{rec.\allowbreak{}set(\allowbreak{}\textquotedbl{}t\textquotedbl{},\allowbreak{} t)} \\
+Solution vectors & \texttt{sol\_\allowbreak{}n}; also \texttt{sol\_\allowbreak{}nm1} for BDF2, velocity/acceleration for Newmark & \texttt{store\_\allowbreak{}mesh\_\allowbreak{}and\_\allowbreak{}fields(\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{},\allowbreak{} \{\{\textquotedbl{}sol\_\allowbreak{}n\textquotedbl{},\allowbreak{} \&sol\_\allowbreak{}n\},\allowbreak{} .\allowbreak{}.\allowbreak{}.\allowbreak{}\})} \\
+Mesh & the \texttt{Triangulation}, if it is ever refined or coarsened & saved automatically with the fields \\
+Controller state & easy-step counters, last Newton iteration count, remesh counter & \texttt{rec.\allowbreak{}set(\allowbreak{}\textquotedbl{}n\_\allowbreak{}easy\_\allowbreak{}steps\textquotedbl{},\allowbreak{} n)} \\
+History variables & plastic strain or damage at quadrature points & flatten to \texttt{std::vector\textless{}double\textgreater{}} in \texttt{active}\texttt{\_\allowbreak{}}\texttt{cell}\texttt{\_\allowbreak{}iterators(\allowbreak{})} order (same order as \texttt{mesh/\allowbreak{}active\_\allowbreak{}cell\_\allowbreak{}ids}), store with \texttt{rec.\allowbreak{}set}; on restore, look cells up by \texttt{cell-{}\textgreater{}id(\allowbreak{}).\allowbreak{}to\_\allowbreak{}string(\allowbreak{})} \\
+Random state & \texttt{std::mt19937} used during the run (e.g. nucleation) & \texttt{std::ostringstream os; os \textless{}\textless{} gen;} then \texttt{rec.\allowbreak{}set(\allowbreak{}\textquotedbl{}rng\textquotedbl{},\allowbreak{} os.\allowbreak{}str(\allowbreak{}))} \\
+Output bookkeeping & list of written \texttt{.\allowbreak{}vtu} files, output counter & \texttt{pvd\_\allowbreak{}.\allowbreak{}store(\allowbreak{}rec)} (Step 6) \\
+\bottomrule
+\end{longtable}
+}
+
+Do \textbf{not} save these; they are rebuilt each step or are constant:
+
+\begin{itemize}
+  \item System matrix, sparsity pattern, constraints, residual, Newton update.
+  \item \texttt{sol\_\allowbreak{}k} (set to \texttt{sol\_\allowbreak{}n} at the start of every step).
+  \item Material constants and mesh parameters (recorded as \texttt{param/\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{}} entries for a warning only; see Step 4).
+  \item Random generators used only for the initial condition with a fixed seed.
+\end{itemize}
+
+Write the inventory as a comment at the top of \texttt{Checkpointing.\allowbreak{}tpp}. It is the first thing to update when the code changes.
+
+\section{Step 3: Add failsafe members to the problem class}
+Add one include, one public setter, three private functions and five members to the class header. The constructor signature stays the same, so the code still runs without a checkpointer attached.
+
+\begin{lstlisting}[language=C++]
+#include "failsafe/DealiiState.hpp"          // next to your other includes
+
+class MyProblem {
+  public:
+    int run();                                  // was void: now returns an exit code
+    void attach_failsafe(failsafe::Checkpointer& c){ ckpt_ = &c; }
+
+  private:
+    int  solve();                               // was void
+    void save_checkpoint(const unsigned int timestep, const double t);
+    bool restore_checkpoint();
+    failsafe::Record current_params() const;
+
+    failsafe::Checkpointer* ckpt_ = nullptr;    // nullptr = failsafe off
+    failsafe::PvdLog pvd_;                      // always-valid .pvd file
+    double       t_start_    = 0.0;             // time at the start of solve()
+    unsigned int first_step_ = 1;               // first step solve() computes
+    // ... existing members ...
+};
+
+#include "Checkpointing.tpp"                    // with your other .tpp includes, last
+\end{lstlisting}
+In the constructor's initializer list, construct \texttt{pvd\_\allowbreak{}} from the output folder, listed in declaration order (a mismatch only triggers a -Wreorder warning), e.g. before \texttt{triangulation}:
+
+\begin{lstlisting}[language=C++]
+pvd_(output_writer.get_output_dir() + "/final_solution.pvd"),
+\end{lstlisting}
+\section{Step 4: Write Checkpointing.tpp}
+Translate the Step 2 inventory into three functions. Save and restore must handle the same keys, and restore must run in the order mesh $\rightarrow$ DoFs $\rightarrow$ vectors $\rightarrow$ scalars.
+
+\begin{lstlisting}[language=C++]
+#pragma once
+// STATE INVENTORY (Step 2): timestep, t, dt_, mesh, sol_n, pvd list
+
+template<unsigned int dim>
+failsafe::Record MyProblem<dim>::current_params() const {
+    failsafe::Record p;                       // compared on restart, warning only
+    p.set("param/n_elements", n_elements_);
+    p.set("param/max_level",  max_level_);
+    p.set("param/NT",         NT_);
+    return p;
+}
+
+template<unsigned int dim>
+void MyProblem<dim>::save_checkpoint(const unsigned int timestep, const double t){
+    failsafe::Record rec = current_params();
+    rec.set("timestep", timestep);            // (1) scalars
+    rec.set("t", t);
+    rec.set("dt", dt_);
+    failsafe::store_mesh_and_fields(rec, dof_handler,   // (2) mesh + vectors
+        {{"sol_n", &sol_n} /*, {"sol_nm1", &sol_nm1} */});
+    pvd_.store(rec);                          // (3) output bookkeeping
+    ckpt_->save(rec, timestep);
+}
+
+template<unsigned int dim>
+bool MyProblem<dim>::restore_checkpoint(){
+    std::optional<failsafe::Record> rec = ckpt_->load_latest();
+    if(!rec){ return false; }                 // fresh start
+    failsafe::report_param_changes(*rec, current_params());
+
+    failsafe::restore_mesh(*rec, triangulation, dof_handler, [this]{ make_grid(); });
+    setup_system_dofs();                      // your normal DoF/sparsity setup
+    failsafe::restore_fields(*rec, dof_handler, {{"sol_n", &sol_n}});
+    sol_k = sol_n;
+
+    t_start_    = rec->get<double>("t");
+    dt_         = rec->get<double>("dt");
+    first_step_ = rec->get<unsigned int>("timestep") + 1;
+    pvd_.restore(*rec);
+    return true;
+}
+\end{lstlisting}
+Rules that keep the restart bit-for-bit:
+
+\begin{enumerate}
+  \item Pass \texttt{make\_\allowbreak{}grid(\allowbreak{})} exactly as the fresh run calls it. It is only used if the exact mesh copy cannot be read, but then it must rebuild the same coarse grid.
+  \item Do \textbf{not} pass \texttt{\&constraints} to \texttt{restore\_\allowbreak{}fields}. The saved values are already exact; re-applying hanging-node constraints shifts them by round-off.
+  \item Call \texttt{setup\_\allowbreak{}system\_\allowbreak{}dofs(\allowbreak{})} between \texttt{restore\_\allowbreak{}mesh} and \texttt{restore\_\allowbreak{}fields}. It resizes the vectors to the new DoF count.
+  \item Every key you \texttt{set} in save must be read back in restore. \texttt{rec.\allowbreak{}get} throws if a key is missing, which is what you want.
+  \item Use \texttt{rec.\allowbreak{}get\_\allowbreak{}or(\allowbreak{}\textquotedbl{}key\textquotedbl{},\allowbreak{} default)} only for keys added later, so old checkpoints still load.
+\end{enumerate}
+
+\section{Step 5: Hook into run() and the time loop}
+Three edits: \texttt{run(\allowbreak{})} tries a restore before the initial condition, the loop starts from the restored step, and each accepted step ends with two failsafe lines.
+
+\textbf{5a. }\textbf{\texttt{run(\allowbreak{})}}: restore first; skip the initial condition, initial refinement and any one-off checks on a restart.
+
+\begin{lstlisting}[language=C++]
+template<unsigned int dim>
+int MyProblem<dim>::run(){
+    make_grid();
+    setup_system_dofs();
+    if(ckpt_ && restore_checkpoint()){ return solve(); }   // resume
+
+    apply_initial_conditions();                            // fresh start only
+    // ... initial refinement cycles, verify_jacobian(), etc. ...
+    return solve();
+}
+\end{lstlisting}
+\textbf{5b. }\textbf{\texttt{solve(\allowbreak{})}}: start from the restored state and return exit codes.
+
+\begin{lstlisting}[language=C++]
+template<unsigned int dim>
+int MyProblem<dim>::solve(){
+    double t = t_start_;                                   // was: double t = 0.0;
+    if(first_step_ == 1){                                  // initial output, fresh start only
+        pvd_.add(0, output_writer_.write_vtu(dof_handler, sol_n, names, 0));
+    }
+
+    for(unsigned int timestep = first_step_; timestep <= NT_; timestep++){
+        // ... Newton iterations, dt control, accept the step ...
+        //     if dt < dt_min:  return failsafe::EXIT_PHYSICS_FAILURE;   (was: break)
+        // ... remeshing, output ...
+
+        // ---- failsafe: LAST lines of the loop body ----
+        if(ckpt_ && ckpt_->should_save(timestep)){ save_checkpoint(timestep, t); }
+        if(ckpt_ && ckpt_->stop_requested()){ return ckpt_->exit_code(); }
+    }
+    return failsafe::EXIT_DONE;
+}
+\end{lstlisting}
+Placement rules:
+
+\begin{enumerate}
+  \item The two failsafe lines go \textbf{after} the step is accepted, after remeshing and after output. The saved state is then exactly ``ready to start step \texttt{timestep + 1}''.
+  \item Never put them in the Newton-failure path (the \texttt{dt} reduction and \texttt{continue}). Only accepted steps are saved.
+  \item Replace every \texttt{break} that means ``the solver gave up'' with \texttt{return failsafe::EXIT\_\allowbreak{}PHYSICS\_\allowbreak{}FAILURE;} (exit code 3). A \texttt{break} followed by a success message would make the driver treat a failed run as finished.
+  \item Explicit codes with no Newton loop: same two lines, at the end of each step.
+\end{enumerate}
+
+\section{Step 6: Route output through PvdLog}
+Replace the hand-written \texttt{.\allowbreak{}pvd} stream with \texttt{pvd\_\allowbreak{}}. It rewrites the whole \texttt{.\allowbreak{}pvd} atomically after each output, so a killed job always leaves a file ParaView can open, and a restart carries on the same file without duplicates.
+
+\begin{enumerate}
+  \item Give the output writer a function that writes one \texttt{.\allowbreak{}vtu} and returns its file name (relative to the output folder):
+
+\begin{lstlisting}[language=C++]
+std::string write_vtu(const DoFHandler<dim>& dof_handler, const Vector<double>& solution,
+                      const std::vector<std::string>& field_names, const unsigned int timestep);
+\end{lstlisting}
+  \item Replace each \texttt{write\_\allowbreak{}vtu\_\allowbreak{}and\_\allowbreak{}pvd(\allowbreak{}.\allowbreak{}.\allowbreak{}.\allowbreak{},\allowbreak{} pvd\_\allowbreak{}output)} call with:
+
+\begin{lstlisting}[language=C++]
+pvd_.add(timestep, output_writer_.write_vtu(dof_handler, sol_n, {"uc", "phi"}, timestep));
+\end{lstlisting}
+  \item Delete the \texttt{std::ofstream pvd\_\allowbreak{}output}, \texttt{initiate\_\allowbreak{}pvd(\allowbreak{})} and \texttt{finish\_\allowbreak{}pvd(\allowbreak{})} calls from \texttt{solve(\allowbreak{})}.
+\end{enumerate}
+
+The first argument of \texttt{pvd\_\allowbreak{}.\allowbreak{}add} is the value ParaView shows as time. Passing \texttt{t} instead of \texttt{timestep} gives a physical-time axis; either works with restarts.
+
+\section{Step 7: Wire up main.cpp}
+Create one \texttt{Checkpointer}, attach it, return the exit code from \texttt{run(\allowbreak{})}, and turn uncaught exceptions into a non-zero exit so the driver restarts the run.
+
+\begin{lstlisting}[language=C++]
+#include "failsafe/Failsafe.hpp"
+
+int main(){
+  try{
+    // ... parameters, model, output writer, problem (unchanged) ...
+
+    failsafe::Config fs_cfg;
+    fs_cfg.dir           = "checkpoint";
+    fs_cfg.every_n_steps = 1;
+    fs_cfg.every_seconds = 1800.0;
+    fs_cfg.keep          = 3;
+    failsafe::Checkpointer ckpt(fs_cfg);
+    problem.attach_failsafe(ckpt);
+
+    return problem.run();
+  }
+  catch(const std::exception& e){
+    std::cerr << "FATAL: " << e.what() << std::endl;
+    return 2;                                  // crash: driver restarts
+  }
+}
+\end{lstlisting}
+Choose the settings from the checkpoint cost. Run a few steps, read the \texttt{[failsafe] checkpoint step .\allowbreak{}.\allowbreak{}.\allowbreak{} (\allowbreak{}X MB,\allowbreak{} Y s)} line, and keep the write time under about 1\% of a timestep.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.121\textwidth}>{\raggedright\arraybackslash}p{0.145\textwidth}>{\raggedright\arraybackslash}p{0.644\textwidth}}
+\toprule
+\textbf{Setting} & \textbf{Default} & \textbf{Choose} \\
+\midrule
+\endhead
+\texttt{dir} & \texttt{checkpoint} & One folder per simulation. Two runs must never share it (a lock file refuses a second one). \\
+\texttt{every\_\allowbreak{}n\_\allowbreak{}steps} & 1 & 1 when a checkpoint is cheap (binary alloy: 5 MB, 0.02 s vs 3 s per step). Raise it if writes exceed about 1\% of a step. \\
+\texttt{every\_\allowbreak{}seconds} & 1800 & Upper bound on lost wall time when \texttt{every\_\allowbreak{}n\_\allowbreak{}steps} is large. \\
+\texttt{keep} & 3 & At least 2, so a corrupt newest file has a fallback. \\
+\texttt{stop\_\allowbreak{}after\_\allowbreak{}seconds} & -1 & Leave at -1: the driver sets it through \texttt{FAILSAFE\_\allowbreak{}STOP\_\allowbreak{}AFTER}. \\
+\texttt{handle\_\allowbreak{}signals} & true & Leave on. Catches SIGUSR1, SIGUSR2, SIGXCPU, SIGTERM and SIGINT. \\
+\bottomrule
+\end{longtable}
+}
+
+\section{Step 8: Configure the SLURM driver}
+Edit only the \texttt{\#SBATCH} header, the module lines and the settings block at the top of \texttt{run\_\allowbreak{}failsafe.\allowbreak{}sh}. The logic below them is the same for every code.
+
+\begin{enumerate}
+  \item Copy the \texttt{\#SBATCH} lines from the code's old \texttt{run.\allowbreak{}sh} (partition, memory, tasks). Keep these two driver lines:
+
+\begin{lstlisting}[language=bash]
+#SBATCH --time=7-00:00:00        # the cluster maximum
+#SBATCH --signal=B:USR1@1800     # warning signal 30 min before walltime
+\end{lstlisting}
+  \item Copy the \texttt{module load} lines and \texttt{DEAL\_\allowbreak{}II\_\allowbreak{}DIR} from \texttt{run.\allowbreak{}sh}.
+  \item Set the job name; resubmitted jobs keep it.
+  \item Adjust the settings block:
+\end{enumerate}
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.149\textwidth}>{\raggedright\arraybackslash}p{0.145\textwidth}>{\raggedright\arraybackslash}p{0.616\textwidth}}
+\toprule
+\textbf{Setting} & \textbf{Default} & \textbf{Meaning} \\
+\midrule
+\endhead
+\texttt{EXE} & \texttt{.\allowbreak{}/\allowbreak{}build/\allowbreak{}main} & The executable. \\
+\texttt{CKPT\_\allowbreak{}DIR} & \texttt{checkpoint} & Must equal \texttt{fs\_\allowbreak{}cfg.\allowbreak{}dir} in \texttt{main.\allowbreak{}cpp}. \\
+\texttt{MAX\_\allowbreak{}JOBS} & 20 & Maximum chained 7-day jobs (140 days). \\
+\texttt{MAX\_\allowbreak{}CRASH\_\allowbreak{}RESTARTS} & 5 & Relaunches after crashes within one job. \\
+\texttt{SAFETY\_\allowbreak{}MARGIN} & 1200 s & The code stops on its own this long before the walltime if SIGUSR1 never arrives. Must exceed one timestep (with its Newton retries) plus one checkpoint write. \\
+\texttt{MIN\_\allowbreak{}USEFUL\_\allowbreak{}TIME} & 600 s & With less time left, resubmit instead of relaunching. \\
+\bottomrule
+\end{longtable}
+}
+
+The \texttt{-{}-{}signal} lead time (1800 s) must be larger than \texttt{SAFETY\_\allowbreak{}MARGIN} (1200 s). The signal then normally stops the run first, and the time budget is only the backup.
+
+The driver builds only in the first job of a chain (\texttt{FAILSAFE\_\allowbreak{}CHAIN=\allowbreak{}0}). Later jobs reuse the same binary, so an edit made mid-chain cannot leave a binary that can't read its own checkpoints.
+
+\section{Step 9: Verify before the first long run}
+Run these five tests on a small case (coarse mesh, \texttt{NT} of about 60) in an interactive session. All must pass before you submit a multi-day job; together they take about 15 minutes.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.033\textwidth}>{\raggedright\arraybackslash}p{0.158\textwidth}>{\raggedright\arraybackslash}p{0.397\textwidth}>{\raggedright\arraybackslash}p{0.303\textwidth}}
+\toprule
+\textbf{\#} & \textbf{Test} & \textbf{Commands} & \textbf{Pass when} \\
+\midrule
+\endhead
+1 & Reference run & \texttt{mkdir A \&\& cd A \&\& .\allowbreak{}.\allowbreak{}/\allowbreak{}build/\allowbreak{}main} & Exit 0; \texttt{checkpoint/\allowbreak{}} holds the 3 newest files; \texttt{output/\allowbreak{}final\_\allowbreak{}solution.\allowbreak{}pvd} opens in ParaView. \\
+2 & Crash and resume & \texttt{mkdir B \&\& cd B \&\& FAILSAFE\_\allowbreak{}DEBUG\_\allowbreak{}CRASH\_\allowbreak{}AT=\allowbreak{}37 .\allowbreak{}.\allowbreak{}/\allowbreak{}build/\allowbreak{}main}, then \texttt{.\allowbreak{}.\allowbreak{}/\allowbreak{}build/\allowbreak{}main} & First run is killed at step 37; second prints \texttt{Resuming at timestep 37} (with \texttt{every\_\allowbreak{}n\_\allowbreak{}steps =\allowbreak{} 1}) and exits 0. \\
+3 & Bit-for-bit & Compare the last \texttt{.\allowbreak{}vtu} of A and B with deal.II's timestamp line removed: \texttt{diff \textless{}(\allowbreak{}grep -{}v \textquotedbl{}generated by the deal.\allowbreak{}II\textquotedbl{} A/\allowbreak{}output/\allowbreak{}solution-{}\textless{}last\textgreater{}.\allowbreak{}vtu) \textless{}(\allowbreak{}grep -{}v \textquotedbl{}generated by the deal.\allowbreak{}II\textquotedbl{} B/\allowbreak{}output/\allowbreak{}solution-{}\textless{}last\textgreater{}.\allowbreak{}vtu)} & \texttt{diff} prints nothing. \\
+4 & Graceful stops & Start \texttt{.\allowbreak{}.\allowbreak{}/\allowbreak{}build/\allowbreak{}main \&}, then \texttt{kill -{}USR1 \$!}; restart and \texttt{touch checkpoint/\allowbreak{}STOP} mid-run; restart again & Exit 85 after USR1, exit 86 after STOP, final run exits 0, and Test 3 still passes. \\
+5 & Corrupt file & Crash a run (Test 2), then \texttt{dd if=\allowbreak{}/\allowbreak{}dev/\allowbreak{}urandom of=\allowbreak{}checkpoint/\allowbreak{}\textless{}newest\textgreater{}.\allowbreak{}bin bs=\allowbreak{}1 count=\allowbreak{}1 seek=\allowbreak{}5000 conv=\allowbreak{}notrunc}, then \texttt{.\allowbreak{}.\allowbreak{}/\allowbreak{}build/\allowbreak{}main} & Log shows \texttt{skipping .\allowbreak{}.\allowbreak{}.\allowbreak{} CRC mismatch}, the file is renamed \texttt{*.\allowbreak{}corrupt}, and the run resumes from the previous checkpoint. \\
+\bottomrule
+\end{longtable}
+}
+
+If Test 3 fails, the inventory in Step 2 is missing something. Find the first timestep where the Newton residuals of the two logs differ: the missing state is whatever that step reads that the checkpoint does not hold.
+
+Also check the driver once on the cluster: \texttt{sbatch run\_\allowbreak{}failsafe.\allowbreak{}sh} with \texttt{-{}-{}time=\allowbreak{}00:40:00}. Expect \texttt{simulation exited with code 85} and a resubmitted job in \texttt{checkpoint/\allowbreak{}failsafe\_\allowbreak{}driver.\allowbreak{}log}, then cancel the chain with \texttt{touch checkpoint/\allowbreak{}STOP}.
+
+\section{Operating a running simulation}
+Submit once with \texttt{sbatch run\_\allowbreak{}failsafe.\allowbreak{}sh}; after that, these commands cover everything you normally need to do.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.340\textwidth}>{\raggedright\arraybackslash}p{0.590\textwidth}}
+\toprule
+\textbf{To} & \textbf{Run} \\
+\midrule
+\endhead
+Stop cleanly, no resubmission & \texttt{touch checkpoint/\allowbreak{}STOP} \\
+Checkpoint now and continue in a new job & \texttt{scancel -{}-{}signal=\allowbreak{}USR1 -{}-{}batch \textless{}jobid\textgreater{}} \\
+Cancel immediately (resume later by hand) & \texttt{scancel \textless{}jobid\textgreater{}} \\
+Resume a stopped run & \texttt{FAILSAFE\_\allowbreak{}CHAIN=\allowbreak{}1 sbatch run\_\allowbreak{}failsafe.\allowbreak{}sh} (skips the rebuild) \\
+Extend a finished run & raise \texttt{NT}, rebuild, \texttt{sbatch run\_\allowbreak{}failsafe.\allowbreak{}sh}; the warning about \texttt{param/\allowbreak{}NT} is expected \\
+Start over & \texttt{FAILSAFE\_\allowbreak{}FRESH=\allowbreak{}1 sbatch run\_\allowbreak{}failsafe.\allowbreak{}sh} (old checkpoints move to \texttt{checkpoint/\allowbreak{}old-{}\textless{}date\textgreater{}/\allowbreak{}}) \\
+See the job history & \texttt{cat checkpoint/\allowbreak{}failsafe\_\allowbreak{}driver.\allowbreak{}log} \\
+See the newest checkpoint & \texttt{cat checkpoint/\allowbreak{}LATEST} \\
+\bottomrule
+\end{longtable}
+}
+
+The driver decides what to do from the code's exit code:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{exit_codes.png}
+\caption{How the driver responds to each exit code.}
+\label{fig:exitcodes}
+\end{figure}
+
+Only exit 85 submits a new job; only a crash is relaunched inside the same job. Every other code ends the chain.
+
+\section{Troubleshooting}
+Most problems show up as one line in the job's \texttt{.\allowbreak{}out} file or in \texttt{checkpoint/\allowbreak{}failsafe\_\allowbreak{}driver.\allowbreak{}log}.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.255\textwidth}>{\raggedright\arraybackslash}p{0.334\textwidth}>{\raggedright\arraybackslash}p{0.321\textwidth}}
+\toprule
+\textbf{Symptom} & \textbf{Cause} & \textbf{Fix} \\
+\midrule
+\endhead
+Resumed run differs from the reference (Test 3 fails) & A state variable is missing from the checkpoint, or constraints were re-applied on restore & Recheck the Step 2 inventory; remove \texttt{\&constraints} from \texttt{restore\_\allowbreak{}fields} \\
+\texttt{checkpoint has no entry \textquotesingle{}\textless{}key\textgreater{}\textquotesingle{}} & Restore reads a key the checkpoint never stored (code changed after it was written) & Use \texttt{rec.\allowbreak{}get\_\allowbreak{}or(\allowbreak{}\textquotedbl{}\textless{}key\textgreater{}\textquotedbl{},\allowbreak{} default)} for new keys, or start fresh \\
+\texttt{another process is already using checkpoint} & Two runs on one folder, e.g. a forgotten interactive run & Stop the other run; give each simulation its own \texttt{dir} \\
+\texttt{mesh restored (\allowbreak{}replay)} instead of \texttt{(\allowbreak{}exact)} & The deal.II version changed since the checkpoint was written & Expected after a module change; results then agree to about 1e-14 instead of bit-for-bit \\
+\texttt{coarse grid has a different number of cells} or \texttt{cell geometry differs} & \texttt{make\_\allowbreak{}grid(\allowbreak{})} or the domain parameters changed & Restore the original parameters, or start fresh \\
+\texttt{number of DoFs differs} & The finite element or the DoF setup changed & Same as above \\
+Driver log: \texttt{crashed twice without reaching a new checkpoint} & A deterministic crash at the same step & Debug interactively from the newest checkpoint: just run \texttt{.\allowbreak{}/\allowbreak{}build/\allowbreak{}main} \\
+Driver log: \texttt{solver gave up (\allowbreak{}dt \textless{} dt\_\allowbreak{}min)} & Exit code 3: a physics or numerics failure & Not a failsafe issue; look at the residuals before the failure \\
+Job hits walltime with no exit 85 & No \texttt{-{}-{}signal} line, and \texttt{SAFETY\_\allowbreak{}MARGIN} shorter than one timestep & Add \texttt{\#SBATCH -{}-{}signal=\allowbreak{}B:USR1@1800}; raise \texttt{SAFETY\_\allowbreak{}MARGIN} \\
+Run killed seconds after \texttt{scancel} & SLURM's SIGKILL grace period is shorter than one step & Expected; the run resumes from the previous checkpoint \\
+\texttt{.\allowbreak{}pvd} lists outputs past the restart step & Outputs not routed through \texttt{pvd\_\allowbreak{}} & Finish Step 6 \\
+\bottomrule
+\end{longtable}
+}
+
+\section{Sign-off checklist}
+Tick every item before submitting the first multi-day job with a new code.
+
+\begin{itemize}
+  \item[$\square$] \texttt{include/\allowbreak{}failsafe/\allowbreak{}} copied unchanged; \texttt{run\_\allowbreak{}failsafe.\allowbreak{}sh} copied
+  \item[$\square$] State inventory written at the top of \texttt{Checkpointing.\allowbreak{}tpp}
+  \item[$\square$] Every saved key is read back on restore; restore order is mesh, DoFs, vectors, scalars
+  \item[$\square$] \texttt{run(\allowbreak{})} restores before the initial condition and skips fresh-start-only work
+  \item[$\square$] Failsafe lines are the last lines of the accepted-step path, after remeshing and output
+  \item[$\square$] Every solver give-up returns \texttt{EXIT\_\allowbreak{}PHYSICS\_\allowbreak{}FAILURE} instead of \texttt{break}
+  \item[$\square$] Output goes through \texttt{pvd\_\allowbreak{}}; no hand-written \texttt{.\allowbreak{}pvd} stream remains
+  \item[$\square$] \texttt{main.\allowbreak{}cpp} attaches the \texttt{Checkpointer}, returns \texttt{run(\allowbreak{})}, and catches exceptions
+  \item[$\square$] Checkpoint write time is under about 1\% of a timestep
+  \item[$\square$] \texttt{CKPT\_\allowbreak{}DIR} equals \texttt{fs\_\allowbreak{}cfg.\allowbreak{}dir}; \texttt{-{}-{}signal} lead time exceeds \texttt{SAFETY\_\allowbreak{}MARGIN}
+  \item[$\square$] Tests 1 to 5 of Step 9 pass
+  \item[$\square$] Short driver test on the cluster shows exit 85 and a resubmitted job
+\end{itemize}
+
+
+\end{document}
