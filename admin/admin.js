@@ -433,11 +433,103 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
     });
   }
 
+  /* ---- TikZ in the preview -------------------------------------------------
+   * Diagrams already compiled on GitHub show their SVG. Any other (new or edited)
+   * diagram is drawn in the browser with TikZJax (TeX compiled to WebAssembly), which
+   * is close to, but not exactly, the final result. Only the admin loads TikZJax. */
+  const TIKZJAX = "https://cdn.jsdelivr.net/npm/@drgrice1/tikzjax@1.0.0-beta24/dist/";
+  const TIKZJAX_PACKAGES = new Set(["amsbsy", "amsfonts", "amsgen", "amsmath", "amsopn", "amssymb", "amstext", "array",
+    "etoolbox", "hf-tikz", "pgfplots", "tikz-3dplot", "tikz-cd", "xparse"]);
+  // Preamble commands copied into the TikZJax preamble (with their arguments).
+  const TIKZ_PREAMBLE_RE = /\\(tikzset|pgfplotsset|usepgfplotslibrary|tikzstyle|definecolor|colorlet|newcommand|renewcommand|providecommand|DeclareMathOperator\*?|def)(?![A-Za-z])/g;
+  let tikzjaxLoaded = false;
+
+  function loadTikzJax() {
+    if (tikzjaxLoaded) return;
+    tikzjaxLoaded = true;
+    document.head.append(h("link", { rel: "stylesheet", href: TIKZJAX + "fonts.css" }), h("script", { src: TIKZJAX + "tikzjax.js" }));
+  }
+
+  /** End index of a command's arguments ([..], {..}, or a control-sequence name for \newcommand/\def). */
+  function commandEnd(src, i, name) {
+    let j = i;
+    for (;;) {
+      let k = j;
+      while (/[ \t\n]/.test(src[k] || "")) k++;
+      if (src[k] === "{") {
+        let depth = 0;
+        for (; k < src.length; k++) {
+          if (src[k] === "\\") { k++; continue; }
+          if (src[k] === "{") depth++;
+          else if (src[k] === "}" && --depth === 0) break;
+        }
+        j = k + 1;
+      } else if (src[k] === "[") {
+        const e = src.indexOf("]", k);
+        j = e === -1 ? src.length : e + 1;
+      } else if (/^(newcommand|renewcommand|providecommand|def)$/.test(name) && src[k] === "\\" && j === i) {
+        const m = /^\\[A-Za-z]+[^{]*/.exec(src.slice(k));
+        j = k + (m ? m[0].length : 1);
+      } else return j;
+    }
+  }
+
+  function tikzjaxOptions(preamble) {
+    const packages = { amsmath: "", amssymb: "" };
+    for (const m of preamble.matchAll(/\\usepackage\s*(?:\[([^\]]*)\])?\s*\{([^}]*)\}/g)) {
+      for (const name of m[2].split(",").map((x) => x.trim())) if (TIKZJAX_PACKAGES.has(name)) packages[name] = m[1] || "";
+    }
+    const libraries = [...preamble.matchAll(/\\usetikzlibrary\s*\{([^}]*)\}/g)].flatMap((m) => m[1].split(",").map((x) => x.trim()).filter(Boolean));
+    const extra = [];
+    for (const m of preamble.matchAll(TIKZ_PREAMBLE_RE)) {
+      let cmd = preamble.slice(m.index, commandEnd(preamble, m.index + m[0].length, m[1]));
+      if (m[1] === "pgfplotsset") cmd = cmd.replace(/compat\s*=\s*[\w.]+\s*,?/g, "");
+      extra.push(cmd);
+    }
+    return { packages, libraries: [...new Set(libraries)].join(","), extra: extra.join("\n") };
+  }
+
+  function previewTikz(content, doc) {
+    const byHash = new Map((doc.tikz || []).map((t) => [t.hash, t]));
+    content.querySelectorAll(".tex-tikz[data-tikz]").forEach((box) => {
+      const img = box.querySelector("img");
+      const t = byHash.get(box.dataset.tikz);
+      if (!img || !t) return;
+      const draw = () => {
+        if (box.dataset.preview || !box.isConnected) return;
+        box.dataset.preview = "1";
+        const o = tikzjaxOptions(t.preamble);
+        const script = h("script", { type: "text/tikz", "data-tex-packages": JSON.stringify(o.packages) });
+        if (o.libraries) script.dataset.tikzLibraries = o.libraries;
+        if (o.extra) script.dataset.addToPreamble = o.extra;
+        script.textContent = t.source;
+        const holder = h("div", { class: "tikz-preview-draw" }, script);
+        box.classList.remove("missing");
+        box.classList.add("previewing");
+        box.replaceChildren(holder,
+          h("div", { class: "tikz-preview-note" }, "Preview drawing — the exact version is compiled on GitHub when you publish."));
+        // TikZJax shows a broken image when TeX fails: replace it with an explanation.
+        new MutationObserver((_, obs) => {
+          if (holder.querySelector('img[src*="invalid.site"]')) {
+            obs.disconnect();
+            box.classList.remove("previewing");
+            box.replaceChildren(h("div", { class: "tex-unsupported tikz-fail" },
+              "This diagram can't be drawn in the preview (the browser version of TikZ doesn't support everything it uses). " +
+              "It will still be compiled on GitHub when you publish — if that fails too, the error is in the repository's Actions tab."));
+          } else if (holder.querySelector("svg") && !holder.querySelector("svg animate")) obs.disconnect();
+        }).observe(holder, { childList: true, subtree: true });
+        loadTikzJax();
+      };
+      img.addEventListener("error", draw);
+    });
+  }
+
   async function renderTexInto(content, toc, tex, dir) {
     // Render with a marker base so that we can map figures to staged uploads.
     const doc = LatexRenderer.render(tex, { baseUrl: "@@/" + dir });
     content.innerHTML = doc.html;
     fixPreviewImages(content);
+    previewTikz(content, doc);
     if (toc) toc.innerHTML = doc.sections.filter((s) => s.level <= 1).map((s) => `<li><a href="#" data-id="${s.id}">${s.number ? `<span class="num">${s.number}</span>` : ""}${s.titleHtml}</a></li>`).join("") || '<li class="hint">No \\section found</li>';
     toc?.querySelectorAll("a").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); content.querySelector("#" + CSS.escape(a.dataset.id))?.scrollIntoView({ behavior: "smooth", block: "start" }); }));
     await Site.typeset(content, doc.macros);

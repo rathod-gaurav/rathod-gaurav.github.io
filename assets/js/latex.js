@@ -57,7 +57,7 @@
     "DeclareMathOperator*": 2, newenvironment: 3, renewenvironment: 3,
     addcontentsline: 3, phantomsection: 0, index: 1, fontsize: 2, selectfont: 0,
     title: 1, author: 1, date: 1, nocite: 1, captionsetup: 1, lstset: 1, geometry: 1,
-    tikzset: 1, pgfplotsset: 1, renewenvironment_: 0, linespread: 1, raisebox: 1,
+    tikzset: 1, pgfplotsset: 1, newgeometry: 1, restoregeometry: 0, usetikzlibrary: 1, pagecolor: 1, renewenvironment_: 0, linespread: 1, raisebox: 1,
   };
   // Commands with no arguments that produce nothing.
   const DROP_NOARG = new Set([
@@ -229,6 +229,7 @@
     const block = (html) => BLOCK_OPEN + html.replace(/\n[ \t]*\n/g, "\n") + BLOCK_CLOSE;
 
     const sections = [];
+    const tikz = [];           // { hash, source, preamble } for each tikzpicture
     const labels = {};         // key -> { number, id }
     const footnotes = [];
     const bib = {};            // cite key -> number
@@ -265,9 +266,11 @@
       const head = bd0 === -1 ? "" : preamble;
       const rest = bd0 === -1 ? src : src.slice(bd0);
       src = head + rest.replace(TIKZ_RE, (pic) => {
-        const svg = TIKZ_DIR + tikzHash(preamble, pic) + ".svg";
+        const hash = tikzHash(preamble, pic);
+        const svg = TIKZ_DIR + hash + ".svg";
+        tikz.push({ hash, source: pic, preamble });
         return "\n\n" + block(put(
-          `<div class="tex-tikz missing"><img src="${escAttr(baseUrl + svg)}" alt="TikZ diagram" ` +
+          `<div class="tex-tikz missing" data-tikz="${hash}"><img src="${escAttr(baseUrl + svg)}" alt="TikZ diagram" ` +
           `onload="this.parentNode.classList.remove('missing')" onerror="this.parentNode.classList.add('missing')">` +
           `<div class="tex-unsupported">TikZ diagram — it is compiled on GitHub after you publish and appears here a few minutes later.</div></div>`)) + "\n\n";
       });
@@ -694,6 +697,7 @@
       html,
       sections,
       macros,
+      tikz,
       title: meta.title ? stripTags(parse(esc(meta.title))) : "",
     };
   }

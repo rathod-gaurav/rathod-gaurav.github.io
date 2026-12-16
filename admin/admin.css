@@ -142,3 +142,9 @@ code.id { display: inline-block; padding: 0.4rem 0.5rem; background: #f3f5f6; bo
   .panel-body { padding-left: 0.8rem; }
   .news-row { grid-template-columns: 1fr; }
 }
+
+/* TikZ diagrams drawn in the preview by TikZJax */
+.tex-tikz.previewing { border: 1px dashed #c5d0d4; border-radius: 6px; padding: 0.6rem; }
+.tikz-preview-draw svg { max-width: 100%; height: auto; overflow: visible; }
+.tikz-preview-note { font-size: 0.78rem; color: #7a868c; margin-top: 0.4rem; }
+.tex-tikz .tex-unsupported.tikz-fail { display: block; }

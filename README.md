@@ -42,8 +42,10 @@ Each diagram becomes `<topic folder>/_tikz/<fingerprint>.svg`; the page shows a 
 (a few minutes after publishing). The diagram is compiled with the document's own preamble (packages,
 `\usetikzlibrary`, `\tikzset`, colours, macros; page-layout packages such as `geometry` are skipped), so
 it uses the same fonts and styles. If one fails to compile, the Action run is marked failed: open the
-repository's **Actions** tab to see the LaTeX error. The admin preview shows a diagram once it has been
-compiled; new or edited diagrams appear after you publish.
+repository's **Actions** tab to see the LaTeX error. In the admin preview, compiled diagrams show their SVG, and new or edited ones
+are drawn in the browser with [TikZJax](https://github.com/drgrice1/tikzjax) (admin only; the public site
+never loads it). That drawing uses TeX's default font and supports most TikZ libraries and pgfplots, but not
+every package (e.g. circuitikz); when it can't draw a diagram, the preview says so.
 
 **Figures:** in the admin, open a topic's **Figures / files…**. It lists every image the `.tex` uses
 (found / missing). Click **Upload figures…** and select all the images at once: each one is matched to its
