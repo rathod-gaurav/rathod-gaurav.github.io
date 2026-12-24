@@ -1,22 +1,30 @@
-# Compiles every tikzpicture in notes/**/*.tex to SVG (see scripts/build_tikz.py)
-# and commits the result, so the Notes pages can show the diagrams.
-name: Compile TikZ diagrams
+# Builds what the Notes pages need from the .tex files and commits it:
+#  - every tikzpicture as an SVG (scripts/build_tikz.py), shown in the page;
+#  - each note as a PDF (scripts/build_pdf.py), for the "Download PDF" button.
+name: Build notes (TikZ + PDF)
 
 on:
   push:
     branches: [main]
     paths:
-      - "notes/**/*.tex"
+      - "notes/**"
+      - "data/notes.json"
       - "scripts/build_tikz.py"
-      - ".github/workflows/tikz.yml"
+      - "scripts/build_pdf.py"
+      - ".github/workflows/build-notes.yml"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild every PDF"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
   pages: write
 
 concurrency:
-  group: tikz
+  group: build-notes
   cancel-in-progress: false
 
 jobs:
@@ -29,8 +37,9 @@ jobs:
       - name: Check for diagrams to build
         id: check
         run: |
-          out=$(python3 scripts/build_tikz.py --check)
+          out=$(python3 scripts/build_tikz.py --check; python3 scripts/build_pdf.py --check)
           echo "$out"
+          if [ "${{ inputs.force }}" = "true" ]; then echo "work=yes" >> "$GITHUB_OUTPUT"; fi
           if [ -n "$(echo "$out" | grep -E '^would (build|remove)')" ]; then echo "work=yes" >> "$GITHUB_OUTPUT"; fi
 
       - name: Install LaTeX
@@ -39,7 +48,8 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-pictures \
-            texlive-fonts-recommended texlive-fonts-extra texlive-science poppler-utils
+            texlive-fonts-recommended texlive-fonts-extra texlive-science texlive-bibtex-extra \
+            biber lmodern cm-super poppler-utils
 
       - name: Compile diagrams
         id: build
@@ -49,14 +59,22 @@ jobs:
           python3 scripts/build_tikz.py
           echo "status=$?" >> "$GITHUB_OUTPUT"
 
-      - name: Commit SVGs
+      - name: Compile PDFs
+        id: pdf
+        if: steps.check.outputs.work == 'yes'
+        run: |
+          set +e
+          python3 scripts/build_pdf.py ${{ inputs.force && '--force' || '' }}
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Commit results
         if: steps.check.outputs.work == 'yes'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A notes
+          git add -A notes data/pdfs.json
           if git diff --cached --quiet; then echo "Nothing to commit"; exit 0; fi
-          git commit -m "Compile TikZ diagrams"
+          git commit -m "Build notes: TikZ diagrams and PDFs"
           for i in 1 2 3 4 5; do
             git pull --rebase -q origin main && git push origin HEAD:main && break
             sleep $((i * 5))
@@ -70,4 +88,10 @@ jobs:
         if: steps.build.outputs.status != '' && steps.build.outputs.status != '0'
         run: |
           echo "::error::Some TikZ diagrams failed to compile; see the 'Compile diagrams' step above."
+          exit 1
+
+      - name: Report failed PDFs
+        if: steps.pdf.outputs.status != '' && steps.pdf.outputs.status != '0'
+        run: |
+          echo "::error::Some notes failed to compile to PDF; see the 'Compile PDFs' step above."
           exit 1

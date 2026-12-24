@@ -201,6 +201,19 @@
     }
   }
 
+  // "Download PDF": the note compiled with LaTeX by the GitHub Action (scripts/build_pdf.py),
+  // listed in data/pdfs.json. No button until a PDF has been built.
+  async function addPdfButton(slot, topic) {
+    let pdfs = {};
+    try { pdfs = await global.Site.getJSON("data/pdfs.json"); } catch (e) { return; }
+    const pdf = pdfs[topic.tex] && pdfs[topic.tex].pdf;
+    if (!pdf) return;
+    const file = (topic.id || "note") + ".pdf";
+    slot.outerHTML = `<a class="btn-pdf" href="${esc(url(pdf))}" download="${esc(file)}" title="Download this note as a PDF, compiled with LaTeX">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1zM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2z"/></svg>
+      Download PDF</a>`;
+  }
+
   async function docView(el, card, trail) {
     const topic = trail[trail.length - 1];
     const path = trail.map((n) => n.id);
@@ -216,7 +229,10 @@
         </aside>
         <div class="doc-main">
           <article class="doc-content">
-            <h1 class="doc-title">${esc(topic.title)}</h1>
+            <div class="doc-head">
+              <h1 class="doc-title">${esc(topic.title)}</h1>
+              <span id="pdf-slot"></span>
+            </div>
             ${topic.summary ? `<p class="doc-summary">${esc(topic.summary)}</p>` : ""}
             <div id="tex">${topic.tex ? '<div class="doc-loading">Loading…</div>' : ""}</div>
           </article>
@@ -225,6 +241,7 @@
       </div>`;
     document.title = `${topic.title} · ${document.title}`;
     const content = el.querySelector("#tex"), toc = el.querySelector("#toc");
+    if (topic.tex) addPdfButton(el.querySelector("#pdf-slot"), topic);
     if (topic.tex) {
       try {
         const tex = await global.Site.getText(topic.tex);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile every tikzpicture in notes/**/*.tex to an SVG next to the .tex file.
 
-Run by .github/workflows/tikz.yml after each push. For a picture in
+Run by .github/workflows/build-notes.yml after each push. For a picture in
 notes/<card>/<topic>/main.tex the output is notes/<card>/<topic>/_tikz/<fingerprint>.svg.
 The fingerprint covers the picture and the document's preamble, so editing either one
 produces a new SVG. It MUST match tikzHash() in assets/js/latex.js, which the browser

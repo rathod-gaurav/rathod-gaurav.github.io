@@ -31,6 +31,13 @@ pages render themselves from JSON data.
   back button works. Links to equations, figures or footnotes on another page open that page.
 * The search bar in the navbar of the Notes tab (press `/`) searches every card, topic and section of every `.tex` file.
 
+**Download PDF:** after each push that changes a note, the same GitHub Action compiles every note's
+`.tex` with pdflatex (bibtex and reruns included) into a PDF next to it (`main.tex` → `main.pdf`), so it
+looks exactly like compiling it yourself. `data/pdfs.json` lists the built PDFs; a note shows its
+"Download PDF" button once its PDF exists (about 2–4 minutes after publishing). Only notes whose files
+changed are recompiled. If a note fails to compile, the run is marked failed and the log names the error.
+To rebuild everything: Actions → "Build notes (TikZ + PDF)" → Run workflow → tick "Rebuild every PDF".
+
 **Supported LaTeX:** sectioning, `$..$`, `\[..\]`, `equation`/`align`/`gather`/... (with `\label`, `\eqref`),
 `\newcommand`, `\def`, `\DeclareMathOperator`, `itemize`/`enumerate`/`description`, theorem-like
 environments (`theorem`, `lemma`, `definition`, `proof`, `\newtheorem`...), `figure` + `\includegraphics`
@@ -39,7 +46,7 @@ environments (`theorem`, `lemma`, `definition`, `proof`, `\newtheorem`...), `fig
 display PDF figures, so export figures as PNG/JPG/SVG (`\includegraphics{fig.pdf}` loads `fig.png`).
 
 **TikZ:** `tikzpicture`s are compiled with a real LaTeX installation by the GitHub Action
-`.github/workflows/tikz.yml` (script: `scripts/build_tikz.py`) after every push that changes a `.tex`.
+`.github/workflows/build-notes.yml` (script: `scripts/build_tikz.py`) after every push that changes a `.tex`.
 Each diagram becomes `<topic folder>/_tikz/<fingerprint>.svg`; the page shows a placeholder until it exists
 (a few minutes after publishing). The diagram is compiled with the document's own preamble (packages,
 `\usetikzlibrary`, `\tikzset`, colours, macros; page-layout packages such as `geometry` are skipped), so

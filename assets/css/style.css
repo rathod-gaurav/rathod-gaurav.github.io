@@ -206,6 +206,10 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, m
   padding: 1.5rem 2rem 2rem; font-size: 1.02rem; line-height: 1.7; overflow-wrap: break-word;
 }
 .doc-title { font-size: 2.1rem; text-align: left; margin: 0 0 0.3rem; }
+.doc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.btn-pdf { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; margin-top: 0.45rem; padding: 0.45rem 0.9rem;
+  border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+.btn-pdf:hover { background: var(--accent); color: #fff; text-decoration: none; }
 .doc-summary { color: var(--muted); margin: 0 0 1rem; }
 .doc-loading { color: var(--muted); padding: 2rem 0; text-align: center; }
 .subtopics { margin-top: 2rem; }
