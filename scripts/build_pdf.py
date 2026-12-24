@@ -24,6 +24,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTES = os.path.join(ROOT, "data", "notes.json")
 MANIFEST = os.path.join(ROOT, "data", "pdfs.json")
+# Bump to rebuild every PDF when the way they are compiled changes.
+BUILD_VERSION = "2"
 
 
 def tex_files():
@@ -51,7 +53,7 @@ def fingerprint(tex):
     """Hash of the .tex file and everything else in its folder (figures, .bib, .sty ...)."""
     folder = os.path.dirname(os.path.join(ROOT, tex))
     own_pdf = os.path.abspath(os.path.join(ROOT, pdf_path(tex)))
-    h = hashlib.sha256()
+    h = hashlib.sha256(BUILD_VERSION.encode() + b"\0")
     for dirpath, dirnames, filenames in os.walk(folder):
         dirnames[:] = sorted(d for d in dirnames if d != "_tikz" and not d.startswith("."))
         for name in sorted(filenames):
@@ -62,6 +64,27 @@ def fingerprint(tex):
             with open(full, "rb") as f:
                 h.update(f.read())
     return h.hexdigest()[:16]
+
+
+def use_png_fallbacks(work, source):
+    r"""The site asks for PDF/EPS figures to be uploaded as PNG (browsers can't show PDF images).
+    Where \includegraphics names x.pdf / x.eps that isn't there but x.png (or .jpg) is, use that."""
+    m = re.search(r"^[^%\n]*\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}", source, re.M)
+    dirs = [""] + ([d.strip() for d in re.findall(r"\{([^}]*)\}", m.group(1))] if m else [])
+
+    def exists(ref):
+        return any(os.path.isfile(os.path.join(work, d, ref)) for d in dirs)
+
+    def fix(mm):
+        ref = mm.group(2).strip()
+        base, ext = os.path.splitext(ref)
+        if ext.lower() in (".pdf", ".eps", ".ps") and not exists(ref):
+            for alt in (".png", ".jpg", ".jpeg"):
+                if exists(base + alt):
+                    return mm.group(1) + base + alt + "}"
+        return mm.group(0)
+
+    return re.sub(r"(\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{)([^}]*)\}", fix, source)
 
 
 def compile_pdf(tex):
@@ -75,6 +98,10 @@ def compile_pdf(tex):
             source = f.read()
         if not re.search(r"^[^%\n]*\\documentclass", source, re.M):
             return False, "no \\documentclass: not a complete LaTeX document"
+
+        source = use_png_fallbacks(work, source)
+        with open(os.path.join(work, name + ".tex"), "w", encoding="utf-8") as f:
+            f.write(source)
 
         def latex():
             r = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-file-line-error", name + ".tex"],
