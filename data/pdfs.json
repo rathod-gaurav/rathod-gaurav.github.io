@@ -1,50 +1,50 @@
 {
   "notes/finite-element-methods/linear-fem/main.tex": {
-    "hash": "e970d17e9dc4f36d",
+    "hash": "58decc34381e0688",
     "pdf": "notes/finite-element-methods/linear-fem/main.pdf"
   },
   "notes/finite-element-methods/nonlinear-fem/main.tex": {
-    "hash": "774bdd8b399fbf21",
+    "hash": "d2e25f421cf92164",
     "pdf": "notes/finite-element-methods/nonlinear-fem/main.pdf"
   },
   "notes/high-performance-computing/adaptive-meshing-in-deal-ii-single-core/main.tex": {
-    "hash": "6f6e39fc841db09a",
+    "hash": "dcc1c76c76ae6f9d",
     "pdf": "notes/high-performance-computing/adaptive-meshing-in-deal-ii-single-core/main.pdf"
   },
   "notes/high-performance-computing/adaptive-time-stepping-in-deal-ii/main.tex": {
-    "hash": "14f052fccc9194f7",
+    "hash": "79bab95c795ee934",
     "pdf": "notes/high-performance-computing/adaptive-time-stepping-in-deal-ii/main.pdf"
   },
   "notes/high-performance-computing/automatic-differentiation-in-deal-ii/main.tex": {
-    "hash": "5d0966599a09c50e",
+    "hash": "ceb3014c757be5a7",
     "pdf": "notes/high-performance-computing/automatic-differentiation-in-deal-ii/main.pdf"
   },
   "notes/high-performance-computing/calphad-kks-framework-apis/main.tex": {
-    "hash": "814b542a7264fcab",
+    "hash": "5da75e971a495825",
     "pdf": "notes/high-performance-computing/calphad-kks-framework-apis/main.pdf"
   },
   "notes/high-performance-computing/code-failsafe-sop/main.tex": {
-    "hash": "fc0a449be30711c8",
+    "hash": "b280254a97011054",
     "pdf": "notes/high-performance-computing/code-failsafe-sop/main.pdf"
   },
   "notes/metal-additive-manufacturing/allen-cahn/main.tex": {
-    "hash": "1875e3c694841b15",
+    "hash": "525e34c962868061",
     "pdf": "notes/metal-additive-manufacturing/allen-cahn/main.pdf"
   },
   "notes/metal-additive-manufacturing/cahn-hilliard/main.tex": {
-    "hash": "0d8c4816cad330e5",
+    "hash": "55052500c6a1e23f",
     "pdf": "notes/metal-additive-manufacturing/cahn-hilliard/main.pdf"
   },
   "notes/metal-additive-manufacturing/calphad-study-guide/main.tex": {
-    "hash": "6a3f668a82905766",
+    "hash": "3b07a2190effb094",
     "pdf": "notes/metal-additive-manufacturing/calphad-study-guide/main.pdf"
   },
   "notes/metal-additive-manufacturing/solidification/main.tex": {
-    "hash": "71432696ac7c85e1",
+    "hash": "6b90b3c787f1171e",
     "pdf": "notes/metal-additive-manufacturing/solidification/main.pdf"
   },
   "notes/metal-additive-manufacturing/stefan-problem/main.tex": {
-    "hash": "26eaef48865a5e0a",
+    "hash": "f109163354797e74",
     "pdf": "notes/metal-additive-manufacturing/stefan-problem/main.pdf"
   }
 }
