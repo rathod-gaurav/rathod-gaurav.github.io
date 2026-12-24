@@ -220,109 +220,62 @@ code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, m
 }
 
 /* ---------------------------- LaTeX content ---------------------------- */
-/* Notes are styled like a compiled LaTeX article (12pt): Latin Modern, justified text,
-   LaTeX's paragraph indentation, heading sizes, spacing, captions and theorem styles. */
-@font-face { font-family: "Latin Modern"; font-style: normal; font-weight: normal; font-display: swap; src: url("../fonts/LM-regular.woff2") format("woff2"); }
-@font-face { font-family: "Latin Modern"; font-style: italic; font-weight: normal; font-display: swap; src: url("../fonts/LM-italic.woff2") format("woff2"); }
-@font-face { font-family: "Latin Modern"; font-style: normal; font-weight: bold; font-display: swap; src: url("../fonts/LM-bold.woff2") format("woff2"); }
-@font-face { font-family: "Latin Modern"; font-style: italic; font-weight: bold; font-display: swap; src: url("../fonts/LM-bold-italic.woff2") format("woff2"); }
-@counter-style tex-paren-alpha { system: extends lower-alpha; prefix: "("; suffix: ") "; }
-@counter-style tex-bracket { system: extends decimal; prefix: "["; suffix: "] "; }
-
-.doc-content, .tex-doc {
-  font-family: "Latin Modern", "Computer Modern Serif", "CMU Serif", Georgia, serif;
-  --tex-size: 17px; font-size: var(--tex-size); line-height: 1.3; color: #000;
-}
-.doc-content .doc-title { font-weight: normal; }
-.doc-content .doc-pager, .doc-content .doc-pager-top, .doc-content .tikz-preview-note,
-.doc-content .tex-unsupported, .doc-content .doc-loading, .doc-content .empty { font-family: var(--font); }
-.doc-content a { color: inherit; text-decoration: none; }
-.doc-content a:hover { text-decoration: underline; color: inherit; }
-.doc-content .pager-title { color: var(--accent); }
-
-.tex-doc { text-align: justify; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
-.tex-doc p { margin: 0; text-indent: 1.5em; }
-.tex-doc p.noindent,
-.tex-center p, .tex-title p, figcaption p, li > p:first-child, dd > p:first-child,
-.tex-thm > p:first-of-type, td p, .tex-abstract p:first-of-type { text-indent: 0; }
-.tex-center, .tex-center p { text-align: center; }
-
-.tex-title { text-align: center; margin: 1.2em 0 2em; }
-.tex-title h1 { font-size: 1.728em; font-weight: normal; line-height: 1.25; margin: 0 0 1em; text-align: center; }
-.tex-author, .tex-date { font-size: 1.2em; margin-top: 0.6em; }
-.tex-h { display: block; font-weight: bold; line-height: 1.25; text-align: left; scroll-margin-top: 80px; hyphens: manual; }
-h2.tex-h { font-size: 1.44em; margin: 1.3em 0 0.75em; }
-h3.tex-h { font-size: 1.2em; margin: 1.15em 0 0.6em; }
-h4.tex-h { font-size: 1em; margin: 1em 0 0.5em; }
-h5.tex-h, h6.tex-h { font-size: 1em; margin: 0.9em 0 0.3em; }
-.tex-h .sec-num { color: inherit; margin-right: 0.9em; }
-.tex-abstract { margin: 1em 2.5em 1.5em; font-size: 0.9em; }
-.tex-abstract-title { font-weight: bold; text-align: center; margin-bottom: 0.4em; }
-
-.math-display { overflow-x: auto; overflow-y: hidden; margin: 0; padding: 0; }
-.doc-content mjx-container[display="true"], .tex-doc mjx-container[display="true"] { margin: 0.75em 0 !important; }
-
-.tex-thm { margin: 0.8em 0; }
+.tex-title { text-align: center; margin-bottom: 1.5rem; }
+.tex-title h1 { font-size: 2rem; margin: 0.2rem 0; }
+.tex-author, .tex-date { color: var(--muted); }
+.tex-h { display: block; margin: 2rem 0 0.75rem; line-height: 1.3; scroll-margin-top: 80px; }
+h2.tex-h { font-size: 1.55rem; border-bottom: 1px solid #e5e5e5; padding-bottom: 0.3rem; }
+h3.tex-h { font-size: 1.22rem; }
+h4.tex-h { font-size: 1.05rem; }
+h5.tex-h, h6.tex-h { font-size: 1rem; font-style: italic; }
+.sec-num { color: var(--accent); margin-right: 0.6rem; }
+.tex-abstract { margin: 0 auto 1.5rem; max-width: 92%; font-size: 0.95rem; }
+.tex-abstract-title { font-weight: 700; text-align: center; }
+.math-display { overflow-x: auto; overflow-y: hidden; margin: 0.9rem 0; padding: 0.1rem 0; }
+.tex-thm { margin: 1.1rem 0; padding: 0.8rem 1.1rem; border-radius: 6px; background: #f5fafb; border-left: 4px solid var(--accent); }
 .tex-thm > p:first-of-type { display: inline; }
-.thm-head { margin-right: 0.25em; }
-.thm-name { font-weight: bold; }
-.thm-plain p { font-style: italic; }
-.thm-remark .thm-name, .thm-proof .thm-name { font-weight: normal; font-style: italic; }
-.thm-opt { font-weight: normal; }
+.thm-head { display: inline; margin-right: 0.4rem; }
+.thm-name { font-weight: 700; }
+.tex-definition { background: #fbf8f1; border-left-color: #d09a2c; }
+.tex-remark, .tex-note, .tex-example { background: #f7f7f9; border-left-color: #9aa3ab; }
+.tex-proof { background: transparent; border-left: 2px solid #ccc; }
+.tex-proof .thm-name { font-style: italic; font-weight: 600; }
 .qed { float: right; }
-.tex-thm p + p { margin-top: 0; }
-
-.tex-figure { margin: 1.1em auto; text-align: center; }
-.tex-figure img, .tex-img { max-width: 100%; height: auto; border-radius: 0; display: inline-block; vertical-align: top; }
-.tex-figure figcaption { margin: 0.6em auto 0; text-align: center; }
-.tex-tablefig figcaption { margin: 0 auto 0.6em; }
-.tex-img-missing { min-width: 8em; min-height: 3em; outline: 1px dashed #c33; color: #c33; font-family: var(--font); font-size: 0.8rem; }
-.tex-sub { display: inline-block; vertical-align: top; max-width: 49%; margin: 0 0.5%; }
-.subcap { margin-top: 0.3em; }
+.tex-thm p { margin: 0.4rem 0; }
+.tex-figure { margin: 1.4rem auto; text-align: center; }
+.tex-figure img { margin: 0 auto; display: inline-block; }
+.tex-figure figcaption { font-size: 0.92rem; color: #555; margin-top: 0.4rem; }
+.tex-sub { display: inline-block; vertical-align: top; max-width: 48%; margin: 0 1%; }
+.tex-center { text-align: center; }
+.tex-img { max-width: 100%; }
 .table-wrap { overflow-x: auto; }
-.tex-table { border-collapse: collapse; margin: 0.4em auto; line-height: 1.3; }
-.tex-table td { padding: 0.15em 0.5em; border: 0; vertical-align: top; }
-
-.tex-code { font-family: "Latin Modern Mono", "Courier New", Courier, monospace; text-align: left; white-space: pre; overflow-x: auto; background: none; border: 0; border-radius: 0; margin: 0.7em 0; padding: 0.35em 0; line-height: 1.3; }
-.tex-lst { font-size: 0.85em; }
-.tex-verbatim { font-size: 1em; }
-.lst-frame-tb { border-top: 0.8px solid #000; border-bottom: 0.8px solid #000; }
-.lst-frame-t { border-top: 0.8px solid #000; }
-.lst-frame-b { border-bottom: 0.8px solid #000; }
-.lst-frame-single { border: 0.8px solid #000; padding: 0.35em 0.5em; }
-.doc-content code { font-family: "Latin Modern Mono", "Courier New", Courier, monospace; background: none; padding: 0; border-radius: 0; font-size: 1em; }
-
-.tex-ul, .tex-ol { padding-left: 2.2em; margin: 0.5em 0; }
-.tex-ul li, .tex-ol li { margin: 0.25em 0; padding-left: 0.2em; }
-.tex-ul { list-style-type: "•  "; }
-.tex-ul .tex-ul { list-style-type: "–  "; }
-.tex-ul .tex-ul .tex-ul { list-style-type: "∗  "; }
-.tex-ul .tex-ul .tex-ul .tex-ul { list-style-type: "·  "; }
-.tex-ol { list-style-type: decimal; }
-.tex-ol .tex-ol { list-style-type: tex-paren-alpha; }
-.tex-ol .tex-ol .tex-ol { list-style-type: lower-roman; }
-.tex-ol .tex-ol .tex-ol .tex-ol { list-style-type: upper-alpha; }
-li.custom-label { list-style: none; }
-.li-label { margin-left: -1.6em; display: inline-block; min-width: 1.6em; margin-right: 0.3em; }
-.tex-dl { margin: 0.5em 0; }
-.tex-dl dt { font-weight: bold; float: left; clear: left; margin-right: 0.5em; }
-.tex-dl dd { margin: 0 0 0.3em 1.5em; }
-.tex-cite, .tex-ref { white-space: nowrap; }
-.tex-bib { list-style-type: tex-bracket; padding-left: 2.4em; }
-.tex-bib li { margin: 0.3em 0; }
-.tex-footnotes { font-size: 0.83em; margin-top: 2em; }
-.tex-footnotes hr { width: 33%; margin: 0 0 0.5em; border: 0; border-top: 0.6px solid #000; }
-.tex-footnotes ol { padding-left: 1.5em; margin: 0; }
+.tex-table { border-collapse: collapse; margin: 0.6rem auto; font-size: 0.95rem; }
+.tex-table td, .tex-table th { padding: 0.35rem 0.8rem; border-bottom: 1px solid #e3e3e3; }
+.tex-table tr:first-child th, .tex-table tr:first-child td { border-top: 2px solid #999; }
+.tex-table tr:last-child td { border-bottom: 2px solid #999; }
+.tex-code { background: #f6f8fa; border: 1px solid #e5e8eb; border-radius: 6px; padding: 0.8rem 1rem; overflow-x: auto; font-size: 0.88rem; line-height: 1.45; }
+.doc-content code { background: #f1f3f5; padding: 0.05em 0.3em; border-radius: 3px; font-size: 0.9em; }
+.doc-content pre code { background: none; padding: 0; }
+.tex-ul, .tex-ol { padding-left: 1.6rem; margin: 0.5rem 0; }
+.tex-ul { list-style: disc; }
+.tex-ol { list-style: decimal; }
+.tex-ul li, .tex-ol li { margin: 0.25rem 0; }
+.tex-ul ul, .tex-ul .tex-ul { list-style: circle; }
+.li-label { font-weight: 700; margin-right: 0.4rem; }
+li.custom-label { list-style: none; margin-left: -1.2rem; }
+.tex-dl dt { font-weight: 700; }
+.tex-dl dd { margin: 0 0 0.5rem 1.5rem; }
+.tex-cite a, .tex-ref { white-space: nowrap; }
+.tex-bib { padding-left: 1.6rem; font-size: 0.95rem; }
+.tex-footnotes { font-size: 0.88rem; color: #555; margin-top: 2rem; }
+.tex-footnotes ol { padding-left: 1.5rem; }
 .tex-unsupported { padding: 0.8rem; background: #fff8e6; border: 1px dashed #e0b44c; border-radius: 6px; color: #7a5a12; font-size: 0.9rem; text-align: center; }
 .sc { font-variant: small-caps; }
 sup.la { font-size: 0.75em; vertical-align: 0.25em; margin-left: -0.3em; margin-right: -0.15em; }
 sub.tex { font-size: 1em; vertical-align: -0.5ex; margin-left: -0.1667em; margin-right: -0.125em; }
-blockquote { margin: 0.6em 2.5em; padding: 0; background: none; border: 0; }
+blockquote { margin: 0.8rem 0; padding: 0.4rem 1rem; background: #f7f7f7; border-left: 6px solid #ccc; }
 .doc-content mark.find { background: #ffe58a; }
-@media (max-width: 640px) {
-  .doc-content, .tex-doc { --tex-size: 15.5px; }
-  .tex-abstract, blockquote { margin-left: 1em; margin-right: 1em; }
-}
+.doc-content .tex-title h1 { display: none; }
 .tex-tikz { text-align: center; margin: 1rem 0; overflow-x: auto; }
 .tex-tikz img { max-width: 100%; height: auto; border-radius: 0; display: inline-block; }
 .tex-tikz .tex-unsupported, .tex-tikz.missing img { display: none; }

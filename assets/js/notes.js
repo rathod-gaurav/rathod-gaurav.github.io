@@ -218,7 +218,7 @@
           <article class="doc-content">
             <h1 class="doc-title">${esc(topic.title)}</h1>
             ${topic.summary ? `<p class="doc-summary">${esc(topic.summary)}</p>` : ""}
-            <div id="tex" class="tex-doc">${topic.tex ? '<div class="doc-loading">Loading…</div>' : ""}</div>
+            <div id="tex">${topic.tex ? '<div class="doc-loading">Loading…</div>' : ""}</div>
           </article>
           ${visible(topic.children).length ? `<div class="subtopics"><h2>Subtopics</h2>${topicBoxes(topic.children, path)}</div>` : ""}
         </div>
@@ -229,8 +229,6 @@
       try {
         const tex = await global.Site.getText(topic.tex);
         await renderDoc({ tex, baseUrl: url(dirOf(topic.tex)), content, toc });
-        // The document's own \maketitle replaces the page heading, as in the PDF.
-        if (content.querySelector(".tex-title")) el.querySelectorAll(".doc-title, .doc-summary").forEach((x) => (x.hidden = true));
       } catch (e) {
         content.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
       }

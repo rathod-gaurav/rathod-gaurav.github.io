@@ -426,7 +426,6 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
   }
 
   /** Rewrite image URLs in a preview so staged (unpublished) figures show up. */
-  LatexRenderer.mapUrl = (p) => (p.startsWith("@@/") ? resolve(p.slice(3)) : p);
   function fixPreviewImages(el) {
     el.querySelectorAll("img").forEach((img) => {
       const raw = img.getAttribute("src") || "";
@@ -545,7 +544,7 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
     const ta = h("textarea", { class: "mono tex-src", spellcheck: "false" });
     ta.value = src;
     const toc = h("ol", {});
-    const content = h("div", { class: "tex-doc" });
+    const content = h("div", {});
     const status = h("span", { class: "hint" }, "");
     let t;
     const update = () => { clearTimeout(t); t = setTimeout(() => renderTexInto(content, toc, ta.value, dir), 400); };
@@ -561,13 +560,12 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
 
   async function previewTopic(card, topic, path) {
     const dir = topicDir(card.id, path);
-    const toc = h("ol", {}), content = h("div", { class: "tex-doc" }, h("div", { class: "doc-loading" }, "Loading…"));
+    const toc = h("ol", {}), content = h("div", {}, h("div", { class: "doc-loading" }, "Loading…"));
     modal(`Preview — ${topic.title}`, h("div", { class: "doc-layout" }, h("aside", { class: "doc-toc" }, h("h4", {}, "Contents"), toc),
       h("article", { class: "doc-content" }, h("h1", { class: "doc-title" }, topic.title), topic.summary ? h("p", { class: "doc-summary" }, topic.summary) : null, content)), { wide: true });
     const tex = await getTex(topic);
     if (!tex) { content.innerHTML = '<div class="empty">No LaTeX file yet.</div>'; return; }
     await renderTexInto(content, toc, tex, topic.tex ? dirOf(topic.tex) : dir);
-    if (content.querySelector(".tex-title")) content.parentElement.querySelectorAll(".doc-title, .doc-summary").forEach((x) => (x.hidden = true));
     NotesView.paginate(content, { links: [...toc.querySelectorAll("a[data-id]")], useHash: false });
   }
 
@@ -578,7 +576,7 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
     topic.tex ||= topicDir(card.id, path) + "main.tex";
     stage(topic.tex, utf8ToB64(txt), { text: txt });
     renderTab();
-    const missing = LatexRenderer.figureRefs(txt).filter((f) => !figureFound(dirOf(topic.tex), f));
+    const missing = LatexRenderer.figures(txt).filter((r) => !fileExists(dirOf(topic.tex) + r));
     if (missing.length && !S.offline) {
       toast(`Staged <b>${f.name}</b>. It uses ${missing.length} image${missing.length === 1 ? "" : "s"} that ${missing.length === 1 ? "isn't" : "aren't"} uploaded yet.`);
       filesDialog(card, topic, path);
@@ -600,9 +598,6 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
   }
 
   /** Stage image files for the figures a .tex references, matching by file name. */
-  // Where a figure was found (any path LaTeX would try), or null.
-  const figureFound = (dir, f) => f.candidates.map((c) => dir + c).find(fileExists) || null;
-
   async function uploadFigures(dir, refs, files) {
     const byStem = new Map(refs.map((r) => [stem(r), r]));
     let matched = 0;
@@ -618,21 +613,20 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
 
   async function filesDialog(card, topic, path) {
     const dir = topic.tex ? dirOf(topic.tex) : topicDir(card.id, path);
-    const figRefs = LatexRenderer.figureRefs(await getTex(topic));
-    const refs = figRefs.map((f) => f.path);
+    const refs = LatexRenderer.figures(await getTex(topic));
     const figEl = h("div", { class: "file-list" });
     const listEl = h("div", { class: "file-list" });
     const thumbOrIcon = (p) => (IMG_RE.test(p) ? h("img", { src: resolve(p), class: "thumb" }) : h("span", { class: "file-icon" }, "📄"));
     const missingBadge = h("span", { class: "badge danger" });
     const draw = () => {
-      const missing = figRefs.filter((f) => !figureFound(dir, f)).length;
+      const missing = refs.filter((r) => !fileExists(dir + r)).length;
       missingBadge.textContent = `${missing} missing`;
       missingBadge.hidden = !missing || S.offline;
-      figEl.replaceChildren(...(figRefs.length ? figRefs.map((f) => {
-        const r = f.path, found = figureFound(dir, f), p = found || dir + r, ok = !!found;
+      figEl.replaceChildren(...(refs.length ? refs.map((r) => {
+        const p = dir + r, ok = fileExists(p);
         return h("div", { class: "file-row" },
           ok ? thumbOrIcon(p) : h("span", { class: "file-icon" }, "🖼"),
-          h("code", {}, ok ? p.slice(dir.length) : r),
+          h("code", {}, r),
           S.offline ? h("span", { class: "badge" }, "log in to check") : ok ? h("span", { class: "badge " + (S.uploads.has(p) ? "warn" : "ok") }, S.uploads.has(p) ? "unpublished" : "found") : h("span", { class: "badge danger" }, "missing"),
           h("button", { type: "button", class: "btn sm", onclick: async () => {
             const [f] = await pickFiles({ accept: "image/*" });
