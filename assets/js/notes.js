@@ -8,12 +8,14 @@
   const visible = (list) => (list || []).filter((x) => x.visible !== false);
   const countLabel = (n, w) => (n ? `<span class="count">${n} ${w}${n === 1 ? "" : "s"} →</span>` : "");
 
-  function breadcrumb(trail) {
+  // extra: [{ title, href|null }] after the trail (course material / resource pages).
+  function breadcrumb(trail, extra = []) {
     const parts = [`<a href="${url("notes.html")}">Notes</a>`];
     trail.forEach((node, k) => {
       const path = trail.slice(0, k + 1).map((n) => n.id);
-      parts.push(k === trail.length - 1 ? `<span>${esc(node.title)}</span>` : `<a href="${link(path)}">${esc(node.title)}</a>`);
+      parts.push(k === trail.length - 1 && !extra.length ? `<span>${esc(node.title)}</span>` : `<a href="${link(path)}">${esc(node.title)}</a>`);
     });
+    extra.forEach((x) => parts.push(x.href ? `<a href="${x.href}">${esc(x.title)}</a>` : `<span>${esc(x.title)}</span>`));
     return `<nav class="breadcrumb">${parts.join('<span class="sep">›</span>')}</nav>`;
   }
 
@@ -21,10 +23,11 @@
     const list = visible(topics);
     if (!list.length) return `<div class="empty">No topics here yet.</div>`;
     return `<div class="topic-grid">${list.map((t) => `
-      <a class="topic-box" href="${link([...basePath, t.id])}">
+      <a class="topic-box${t.type === "course" ? " is-course" : ""}" href="${link([...basePath, t.id])}">
+        ${t.type === "course" ? `<span class="course-tag">Course${t.course && (t.course.code || t.course.term) ? " · " + esc([t.course.code, t.course.term].filter(Boolean).join(" · ")) : ""}</span>` : ""}
         <h3>${esc(t.title)}</h3>
         ${t.summary ? `<p>${esc(t.summary)}</p>` : ""}
-        ${countLabel(visible(t.children).length, "subtopic")}
+        ${t.type === "course" ? countLabel(visible(t.course && t.course.materials).length, "section") : countLabel(visible(t.children).length, "subtopic")}
       </a>`).join("")}</div>`;
   }
 
@@ -281,8 +284,21 @@
       trail.push(t);
       list = t.children;
     }
+    const last = trail[trail.length - 1];
+    if (last.type === "course") {
+      const q = new URLSearchParams(location.search);
+      const base = link(trail.map((n) => n.id));
+      await global.CourseView.render(el, {
+        trail, m: q.get("m"), r: q.get("r"),
+        href: (m, r) => base + (m ? "&m=" + encodeURIComponent(m) : "") + (r ? "&r=" + encodeURIComponent(r) : ""),
+        fileUrl: (p) => url(p),
+        crumbs: (extra) => breadcrumb(trail, extra),
+      });
+      document.title = `${last.title} · ${document.title}`;
+      return;
+    }
     await docView(el, card, trail);
   }
 
-  global.NotesView = { renderDoc, paginate, init };
+  global.NotesView = { renderDoc, paginate, init, breadcrumb };
 })(window);

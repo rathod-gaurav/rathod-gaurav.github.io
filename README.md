@@ -31,6 +31,13 @@ pages render themselves from JSON data.
   back button works. Links to equations, figures or footnotes on another page open that page.
 * The search bar in the navbar of the Notes tab (press `/`) searches every card, topic and section of every `.tex` file.
 
+**Courses:** a topic can also be a *course* (admin → Notes → Add topic → kind "Course"). A course
+page has a description home page and a left sidebar listing its sections, e.g. "Lecture Notes" (a table
+of notes with **View PDF** buttons), "Videos" (YouTube, Vimeo, Google Drive or .mp4 links, each shown
+embedded on its own page) and plain text pages such as a syllabus. **View PDF** opens a page for that file
+with its details, a **Download File** button and the PDF shown in the page (pdf.js). PDFs are uploaded
+in the admin (several at once is fine) and stored in `notes/<card>/<course>/<section>/`.
+
 **Download PDF:** after each push that changes a note, the same GitHub Action compiles every note's
 `.tex` with pdflatex (bibtex and reruns included) into a PDF next to it (`main.tex` → `main.pdf`), so it
 looks exactly like compiling it yourself. `data/pdfs.json` lists the built PDFs; a note shows its

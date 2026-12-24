@@ -86,6 +86,10 @@
       visibleTopics(c.topics, [c.id], [], c.id).forEach(({ t, path }) => {
         const crumbs = ["Notes", c.title];
         const href = url("notes.html") + "?p=" + path.join("/");
+        if (t.type === "course" && global.CourseView) {
+          entries.push(...global.CourseView.searchEntries(t, (m, r) => href + (m ? "&m=" + encodeURIComponent(m) : "") + (r ? "&r=" + encodeURIComponent(r) : ""), crumbs));
+          return;
+        }
         entries.push({ title: t.title, path: crumbs.join(" › "), text: t.summary || "", href, weight: 3 });
         if (t.tex) docs.push({ t, href, crumbs: [...crumbs, t.title] });
       });

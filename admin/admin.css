@@ -148,3 +148,9 @@ code.id { display: inline-block; padding: 0.4rem 0.5rem; background: #f3f5f6; bo
 .tikz-preview-draw svg { max-width: 100%; height: auto; overflow: visible; }
 .tikz-preview-note { font-size: 0.78rem; color: #7a868c; margin-top: 0.4rem; }
 .tex-tikz .tex-unsupported.tikz-fail { display: block; }
+.badge.course { background: #fff1e0; color: #a35a00; }
+.hint.danger { color: #b42318; }
+.row.item-row { grid-template-columns: 8rem minmax(0, 1fr); }
+.course-preview .doc-layout { grid-template-columns: 200px minmax(0, 1fr); }
+.course-preview .doc-toc { top: 0; }
+.add-row select { flex: 0 0 auto; width: auto; max-width: 11rem; }

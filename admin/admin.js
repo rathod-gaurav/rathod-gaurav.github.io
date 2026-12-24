@@ -254,14 +254,15 @@
     const draw = () => {
       wrap.replaceChildren(
         h("div", { class: "list-head" }, h("span", { class: "field-label" }, label),
-          h("button", { type: "button", class: "btn sm", onclick: () => { arr[opts.prepend ? "unshift" : "push"](make()); changed(); draw(); } }, "+ Add")),
+          h("button", { type: "button", class: "btn sm", onclick: () => { arr[opts.prepend ? "unshift" : "push"](make()); changed(); draw(); } }, opts.addLabel || "+ Add")),
         ...(arr.length ? [] : [h("div", { class: "hint" }, "Nothing here yet.")]),
         ...arr.map((item, i) => h("div", { class: "list-item" + (item && item.visible === false ? " archived" : "") },
           h("div", { class: "list-item-body" }, render(item, i, draw)),
           h("div", { class: "list-item-tools" },
             h("button", { type: "button", class: "icon", title: "Move up", disabled: i === 0, onclick: () => { [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; changed(); draw(); } }, "↑"),
             h("button", { type: "button", class: "icon", title: "Move down", disabled: i === arr.length - 1, onclick: () => { [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]]; changed(); draw(); } }, "↓"),
-            h("button", { type: "button", class: "icon danger", title: "Remove", onclick: () => { if (confirm("Remove this item?")) { arr.splice(i, 1); changed(); draw(); } } }, "🗑")))));
+            h("button", { type: "button", class: "icon danger", title: "Remove", onclick: () => { if (confirm(opts.confirm || "Remove this item?")) { opts.onRemove?.(item); arr.splice(i, 1); changed(); draw(); } } }, "🗑")))),
+        ...(opts.footer ? [opts.footer(draw)] : []));
     };
     draw();
     return wrap;
@@ -668,6 +669,7 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
   }
 
   function topicNode(card, list, topic, i, path, depth, redraw) {
+    if (topic.type === "course") return courseNode(card, list, topic, i, path, redraw);
     const key = "topic:" + card.id + "/" + path.join("/");
     const hasTex = topic.tex && (S.uploads.has(topic.tex) || (S.tree.has(topic.tex) && !S.deletes.has(topic.tex)) || S.offline);
     const kids = (topic.children ||= []);
@@ -697,16 +699,165 @@ Write your notes here. Inline math $e^{i\\pi} + 1 = 0$ and display math:
         } }, "🗑")] });
   }
 
+  /* ------------------------------ courses ------------------------------ */
+  // Ids of sections / items created in this session follow their title until published.
+  const fresh = new WeakSet();
+  const MAT_KINDS = { pdf: "PDF notes (table with View PDF)", video: "Videos (table with Watch)", page: "Text page" };
+
+  function courseNode(card, list, topic, i, path, redraw) {
+    const key = "topic:" + card.id + "/" + path.join("/");
+    const dir = topicDir(card.id, path);
+    const info = (topic.course ||= {});
+    const mats = (info.materials ||= []);
+    const nItems = mats.reduce((n, m) => n + (m.items || []).length, 0);
+    return panel(key,
+      [h("strong", {}, topic.title), visBadge(topic), h("span", { class: "badge course" }, "course"),
+        h("span", { class: "badge" }, `${mats.length} section${mats.length === 1 ? "" : "s"} · ${nItems} item${nItems === 1 ? "" : "s"}`)],
+      () => h("div", { class: "stack" },
+        h("div", { class: "row" }, text("Course title", topic, "title"), h("div", { class: "field" }, h("span", { class: "field-label" }, "ID (used in the URL)"), h("code", { class: "id" }, topic.id))),
+        area("Short summary (shown on the box)", topic, "summary", { rows: 2 }),
+        h("div", { class: "row" }, text("Course number", info, "code", { placeholder: "e.g. ME 903" }), text("Term", info, "term", { placeholder: "e.g. Spring 2026" })),
+        h("div", { class: "row" }, text("Instructor(s)", info, "instructors"), text("Level", info, "level", { placeholder: "e.g. Graduate" })),
+        area("Course description (course home page)", info, "description", { rows: 6, hint: "Plain text: a blank line starts a new paragraph. HTML is also accepted." }),
+        h("div", { class: "subhead" }, "Course material (listed in the left sidebar)"),
+        listEditor("Sections", mats, (m) => materialEditor(card, topic, dir, m, mats),
+          () => { const m = { id: uniqueId("new-section", mats), title: "", kind: "pdf", intro: "", visible: true, items: [] }; fresh.add(m); return m; },
+          { addLabel: "+ Add section", confirm: "Remove this section and its uploaded files?", onRemove: (m) => { removePrefix(dir + m.id + "/"); (m.items || []).forEach((x) => x.file && x.file.startsWith(dir) && removePrefix(x.file)); } }),
+        h("div", { class: "btn-row" }, h("button", { type: "button", class: "btn", onclick: () => previewCourse(card, topic, path) }, "Preview course"))),
+      { archived: topic.visible === false, tools: [archiveBtn(topic, redraw), ...moveTools(list, i, redraw),
+        h("button", { type: "button", class: "icon danger", title: "Delete course", onclick: (e) => {
+          e.stopPropagation();
+          if (!confirm(`Delete the course “${topic.title}” and all of its files?\n\nTip: use Archive to hide it instead.`)) return;
+          removePrefix(dir);
+          list.splice(i, 1); changed(); redraw();
+        } }, "🗑")] });
+  }
+
+  function materialEditor(card, topic, dir, m, mats) {
+    const items = (m.items ||= []);
+    const kindSel = h("select", { onchange: (e) => { m.kind = e.target.value; changed(); redrawBody(); } },
+      Object.entries(MAT_KINDS).map(([k, v]) => h("option", { value: k, selected: (m.kind || "pdf") === k }, v)));
+    const idCode = h("code", { class: "id" }, m.id);
+    const body = h("div", { class: "stack" });
+    const redrawBody = () => {
+      const parts = [area("Intro text (above the table)", m, "intro", { rows: 2 })];
+      if (m.kind === "page") parts.push(area("Page text", m, "body", { rows: 8, hint: "Plain text (blank line = new paragraph) or HTML." }));
+      else {
+        parts.push(h("div", { class: "row" },
+          text("First column heading", m, "labelHeader", { placeholder: "#", hint: "e.g. Lec #. Hidden when no item has a number." }),
+          text("Title column heading", m, "titleHeader", { placeholder: m.kind === "video" ? "Video" : "Topics" })));
+        parts.push(listEditor(m.kind === "video" ? "Videos" : "Notes", items, (x) => itemEditor(dir, m, x, items),
+          () => { const x = { id: uniqueId("item", items), label: "", title: "", visible: true }; fresh.add(x); return x; },
+          { addLabel: m.kind === "video" ? "+ Add video" : "+ Add note", confirm: "Remove this item (and its uploaded file)?",
+            onRemove: (x) => { if (x.file && x.file.startsWith(dir)) removePrefix(x.file); },
+            footer: m.kind === "pdf" ? (draw) => h("div", { class: "btn-row" }, h("button", { type: "button", class: "btn sm", onclick: async () => {
+              const files = (await pickFiles({ accept: "application/pdf,.pdf", multiple: true })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+              for (const f of files) {
+                const x = { id: uniqueId(stem(f.name), items), label: "", title: f.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "), visible: true };
+                const [p] = await uploadInto(dir + m.id + "/", [f]);
+                if (!p) continue;
+                x.file = p; items.push(x); fresh.add(x);
+              }
+              if (files.length) { changed(); draw(); toast(`Added ${files.length} PDF${files.length === 1 ? "" : "s"}. Edit their titles and numbers below.`); }
+            } }, "Upload several PDFs at once…"), h("span", { class: "hint" }, "Each file becomes a row; edit titles afterwards.")) : null }));
+      }
+      body.replaceChildren(...parts);
+    };
+    redrawBody();
+    return h("div", { class: "stack" },
+      h("div", { class: "row" },
+        text("Section title (sidebar)", m, "title", { placeholder: "e.g. Lecture Notes, Videos, Syllabus", onchange: (v) => {
+          if (fresh.has(m) && v.trim()) { m.id = uniqueId(v, mats.filter((o) => o !== m)); idCode.textContent = m.id; }
+        } }),
+        h("div", { class: "field" }, h("span", { class: "field-label" }, "Kind"), kindSel)),
+      h("div", { class: "row" }, h("div", { class: "field" }, h("span", { class: "field-label" }, "ID (used in the URL)"), idCode),
+        h("div", { class: "field" }, h("span", { class: "field-label" }, "Options"), toggle("Show on the site", m, "visible"))),
+      body);
+  }
+
+  function itemEditor(dir, m, x, items) {
+    const idCode = h("code", { class: "id" }, x.id);
+    const setIdFrom = (v) => { if (fresh.has(x) && v.trim()) { x.id = uniqueId(v, items.filter((o) => o !== x)); idCode.textContent = x.id; } };
+    const head = h("div", { class: "row item-row" },
+      text(m.labelHeader || "#", x, "label", { placeholder: "e.g. L1" }),
+      text("Title", x, "title", { placeholder: m.kind === "video" ? "e.g. Lecture 1: Introduction" : "e.g. Introduction to thermodynamics", onchange: setIdFrom }));
+    let src;
+    if (m.kind === "video") {
+      src = h("div", { class: "stack" },
+        text("Video link", x, "url", { placeholder: "YouTube, Vimeo, Google Drive or .mp4 link", hint: "Shown embedded on the video's page." }),
+        area("Description (optional)", x, "description", { rows: 2 }));
+    } else {
+      const status = h("span", { class: "hint" });
+      const pathInp = h("input", { type: "text", value: x.file || x.url || "", placeholder: "Upload a PDF, or paste a link to one", oninput: (e) => {
+        const v = e.target.value.trim();
+        if (/^https?:/i.test(v)) { x.url = v; delete x.file; } else { x.file = v; delete x.url; }
+        draw(); changed();
+      } });
+      const draw = () => {
+        const p = x.file;
+        status.textContent = !p && !x.url ? "No PDF yet." : x.url ? "External link." : S.uploads.has(p) ? "Uploaded (unpublished)." : fileExists(p) || S.offline ? "" : "File not found in the repository.";
+        status.className = "hint" + (p && !fileExists(p) && !S.offline ? " danger" : "");
+      };
+      draw();
+      src = h("div", { class: "field" }, h("span", { class: "field-label" }, "PDF"),
+        h("div", { class: "image-field" }, pathInp,
+          h("button", { type: "button", class: "btn sm", onclick: async () => {
+            const [f] = await pickFiles({ accept: "application/pdf,.pdf" });
+            if (!f) return;
+            if (x.file && x.file.startsWith(dir) && S.uploads.has(x.file)) removePrefix(x.file);
+            const [p] = await uploadInto(dir + m.id + "/", [f]);
+            if (!p) return;
+            x.file = p; delete x.url; pathInp.value = p;
+            if (!x.title) { x.title = f.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "); head.querySelectorAll("input")[1].value = x.title; }
+            setIdFrom(stem(f.name));
+            draw(); changed();
+          } }, x.file ? "Replace…" : "Upload PDF…"),
+          h("button", { type: "button", class: "btn sm ghost", title: "Open", onclick: () => { const u = x.file ? resolve(x.file) : x.url; if (u) window.open(u, "_blank"); } }, "Open")),
+        status);
+    }
+    return h("div", { class: "stack" }, head, src,
+      h("div", { class: "row" }, h("div", { class: "field" }, h("span", { class: "field-label" }, "ID (used in the URL)"), idCode),
+        h("div", { class: "field" }, h("span", { class: "field-label" }, "Options"), toggle("Show on the site", x, "visible"))));
+  }
+
+  function previewCourse(card, topic, path) {
+    const host = h("div", { class: "course-preview" });
+    const go = (m, r) => CourseView.render(host, {
+      trail: [card, topic], m, r,
+      href: () => "#", fileUrl: (p) => resolve(p),
+      crumbs: () => "",
+    });
+    host.addEventListener("click", (e) => {
+      const a = e.target.closest("a[data-nav]");
+      if (!a) return;
+      e.preventDefault();
+      go(a.dataset.nav || null, a.dataset.r || null);
+      host.closest(".modal-body")?.scrollTo(0, 0);
+    });
+    modal(`Preview: ${topic.title}`, host, { wide: true });
+    go(null, null);
+  }
+
   function addTopicRow(card, list, parentPath, redraw, label = "Add topic") {
     const title = h("input", { type: "text", placeholder: "Title, e.g. Phase-field basics" });
     const withFile = h("input", { type: "checkbox" });
-    return h("div", { class: "add-row" }, h("strong", {}, label + ":"), title,
-      h("label", { class: "toggle" }, withFile, h("span", {}, "upload a .tex now")),
+    const kind = h("select", { title: "What kind of page" }, h("option", { value: "note" }, "LaTeX note"), h("option", { value: "course" }, "Course"));
+    const fileOpt = h("label", { class: "toggle" }, withFile, h("span", {}, "upload a .tex now"));
+    kind.addEventListener("change", () => { fileOpt.hidden = kind.value === "course"; });
+    return h("div", { class: "add-row" }, h("strong", {}, label + ":"), title, kind, fileOpt,
       h("button", { type: "button", class: "btn primary", onclick: async () => {
         const t = title.value.trim();
         if (!t) { title.focus(); return; }
         const id = uniqueId(t, list);
         const path = [...parentPath, id];
+        if (kind.value === "course") {
+          list.push({ id, title: t, summary: "", type: "course", visible: true,
+            course: { code: "", term: "", instructors: "", level: "", description: "",
+              materials: [{ id: "notes", title: "Lecture Notes", kind: "pdf", intro: "", labelHeader: "Lec #", titleHeader: "Topics", visible: true, items: [] }] } });
+          S.open.add("topic:" + card.id + "/" + path.join("/"));
+          changed(); redraw();
+          return;
+        }
         const topic = { id, title: t, summary: "", tex: topicDir(card.id, path) + "main.tex", visible: true, children: [] };
         let txt = texTemplate(t);
         if (withFile.checked) {

@@ -300,3 +300,63 @@ blockquote { margin: 0.8rem 0; padding: 0.4rem 1rem; background: #f7f7f7; border
 .pager-title { font-weight: 700; color: var(--accent); }
 .pager-title .sec-num { margin-right: 0.35rem; }
 @media (max-width: 640px) { .pager-btn { max-width: none; flex: 1; } }
+
+/* ------------------------------- courses -------------------------------- */
+.course-tag { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #fff; background: var(--accent); border-radius: 4px; padding: 0.1rem 0.45rem; margin-bottom: 0.4rem; }
+.topic-box.is-course { border-left-color: var(--accent-hover); }
+.course-content { line-height: 1.6; }
+.course-kicker { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.course-hero { padding-bottom: 1rem; margin-bottom: 1.2rem; border-bottom: 1px solid #e5e5e5; }
+.course-instr { color: var(--muted); font-size: 1.05rem; }
+.course-section { margin: 1.6rem 0 0; }
+.course-section > h2 { display: block; font-size: 1.25rem; margin: 0 0 0.6rem; }
+.course-desc p { margin: 0 0 0.8rem; }
+.mat-intro { margin: 0.6rem 0 1.2rem; }
+.course-facts { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1.2rem; margin: 0; }
+.course-facts dt { font-weight: 700; color: #555; }
+.course-facts dd { margin: 0; }
+.course-mats { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0.8rem; }
+.course-mat { display: flex; align-items: center; gap: 0.75rem; padding: 0.8rem 1rem; border: 1px solid #e1e6e8; border-radius: 8px; color: var(--text); }
+.course-mat:hover { border-color: var(--accent); box-shadow: var(--shadow); color: var(--text); }
+.course-mat small { display: block; color: var(--muted); font-size: 0.8rem; }
+.mat-ico { flex: none; width: 2.2rem; height: 2.2rem; border-radius: 8px; background: #eef7f8 center / 1.2rem no-repeat; }
+.mat-pdf { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2307889b'%3E%3Cpath d='M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.5V9h5.5L13 3.5zM8 13h8v1.5H8V13zm0 3h8v1.5H8V16z'/%3E%3C/svg%3E"); }
+.mat-video { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2307889b'%3E%3Cpath d='M4 5h12a2 2 0 0 1 2 2v2.5l4-2.5v10l-4-2.5V17a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'/%3E%3C/svg%3E"); }
+.mat-page { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2307889b'%3E%3Cpath d='M5 3h14v18H5V3zm3 4v1.5h8V7H8zm0 4v1.5h8V11H8zm0 4v1.5h5V15H8z'/%3E%3C/svg%3E"); }
+
+/* Table of notes / videos (like a course's lecture-notes page). */
+.course-table { width: 100%; border-collapse: collapse; font-size: 0.97rem; margin-top: 0.4rem; }
+.course-table th { text-align: left; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: #555; background: #f3f5f6; padding: 0.6rem 0.8rem; border-bottom: 2px solid #d9dee1; }
+.course-table td { padding: 0.65rem 0.8rem; border-bottom: 1px solid #e8ebed; vertical-align: top; }
+.course-table tr:hover td { background: #fafcfc; }
+.course-table .c-label { width: 1%; white-space: nowrap; color: #555; }
+.course-table .c-act { width: 1%; white-space: nowrap; }
+.course-table .c-desc { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
+.res-btn { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.9rem; }
+.res-btn::before { content: ""; width: 1rem; height: 1rem; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.5V9h5.5L13 3.5z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm7 1.5V9h5.5L13 3.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.muted { color: var(--muted); }
+
+/* Resource page: title, facts, download button, then the PDF / video. */
+.res-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.res-titles { min-width: 0; flex: 1 1 20rem; }
+.res-titles .doc-title { overflow-wrap: anywhere; }
+.res-meta { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; color: #555; font-size: 0.9rem; }
+.pdfv { border: 1px solid #dfe3e6; border-radius: 8px; overflow: hidden; background: #525659; }
+.pdfv-bar { display: flex; align-items: center; gap: 0.8rem; padding: 0.4rem 0.7rem; background: #323639; color: #eee; font-size: 0.85rem; }
+.pdfv-pages { flex: 1; }
+.pdfv-zoom { display: inline-flex; gap: 0.25rem; }
+.pdfv-zoom button { font: inherit; min-width: 2rem; padding: 0.15rem 0.5rem; border: 0; border-radius: 4px; background: #4a4f53; color: #fff; cursor: pointer; }
+.pdfv-zoom button:hover { background: #5d6368; }
+.pdfv-open { color: #eee; }
+.pdfv-open:hover { color: #fff; }
+.pdfv-scroll { height: min(85vh, 1100px); overflow: auto; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.pdfv-page { flex: none; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+.pdfv-page canvas { display: block; }
+.pdfv-native { width: 100%; height: 100%; border: 0; background: #fff; }
+.video-box { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; margin-bottom: 1rem; }
+.video-box iframe, .video-box video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+@media (max-width: 640px) {
+  .course-table th.c-label, .course-table td.c-label { padding-right: 0.3rem; }
+  .pdfv-scroll { height: 75vh; padding: 6px; }
+  .res-titles .doc-title { font-size: 1.6rem; }
+}
