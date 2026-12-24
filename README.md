@@ -31,6 +31,13 @@ pages render themselves from JSON data.
   back button works. Links to equations, figures or footnotes on another page open that page.
 * The search bar in the navbar of the Notes tab (press `/`) searches every card, topic and section of every `.tex` file.
 
+**Looks like the PDF:** notes are typeset like a compiled LaTeX article: Latin Modern font
+(self-hosted in `assets/fonts/`), justified text with LaTeX paragraph indentation, LaTeX heading sizes,
+the `\maketitle` title block (shown in place of the page heading), "Figure 1: ..." captions, amsthm
+theorem styles, appendix numbering (A, A.1), `\vspace`/`\bigskip`, size switches such as `\large`,
+table rules and `|` borders, and listings frames from `\lstset{frame=...}`. Images are looked up the way
+LaTeX does: next to the `.tex` file, then in each `\graphicspath` folder.
+
 **Supported LaTeX:** sectioning, `$..$`, `\[..\]`, `equation`/`align`/`gather`/... (with `\label`, `\eqref`),
 `\newcommand`, `\def`, `\DeclareMathOperator`, `itemize`/`enumerate`/`description`, theorem-like
 environments (`theorem`, `lemma`, `definition`, `proof`, `\newtheorem`...), `figure` + `\includegraphics`

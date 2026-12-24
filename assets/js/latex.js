@@ -48,7 +48,7 @@
   };
   // Commands whose (brace) arguments are dropped entirely.
   const DROP_WITH_ARGS = {
-    vspace: 1, "vspace*": 1, hspace: 1, "hspace*": 1, setlength: 2, addtolength: 2,
+    setlength: 2, addtolength: 2,
     setcounter: 2, addtocounter: 2, pagestyle: 1, thispagestyle: 1, pagenumbering: 1,
     bibliographystyle: 1, bibliography: 1, addbibresource: 1, usepackage: 1,
     documentclass: 1, graphicspath: 1, input: 1, include: 1, hypersetup: 1,
@@ -56,23 +56,32 @@
     newcommand: 2, renewcommand: 2, providecommand: 2, DeclareMathOperator: 2,
     "DeclareMathOperator*": 2, newenvironment: 3, renewenvironment: 3,
     addcontentsline: 3, phantomsection: 0, index: 1, fontsize: 2, selectfont: 0,
-    title: 1, author: 1, date: 1, nocite: 1, captionsetup: 1, lstset: 1, geometry: 1,
+    nocite: 1, captionsetup: 1, lstset: 1, geometry: 1,
     tikzset: 1, pgfplotsset: 1, newgeometry: 1, restoregeometry: 0, usetikzlibrary: 1, pagecolor: 1, renewenvironment_: 0, linespread: 1, raisebox: 1,
   };
   // Commands with no arguments that produce nothing.
   const DROP_NOARG = new Set([
-    "noindent", "indent", "centering", "raggedright", "raggedleft", "clearpage",
+    "indent", "centering", "raggedright", "raggedleft", "clearpage",
     "newpage", "cleardoublepage", "pagebreak", "nopagebreak", "tableofcontents",
-    "listoffigures", "listoftables", "small", "footnotesize", "scriptsize", "tiny",
-    "normalsize", "large", "Large", "LARGE", "huge", "Huge", "bfseries", "itshape",
-    "rmfamily", "sffamily", "ttfamily", "mdseries", "upshape", "slshape", "scshape",
-    "normalfont", "em", "bf", "it", "rm", "sf", "tt", "sc", "hline", "toprule",
-    "midrule", "bottomrule", "protect", "relax", "smallskip", "medskip", "bigskip",
-    "vfill", "hfill", "par", "frontmatter", "mainmatter", "backmatter", "appendix",
+    "listoffigures", "listoftables", "rmfamily", "sffamily", "rm", "sf", "hline", "toprule",
+    "midrule", "bottomrule", "protect", "relax",
+    "vfill", "hfill", "par", "frontmatter", "mainmatter", "backmatter",
     "makeatletter", "makeatother", "maketitle_", "sloppy", "fussy", "onecolumn",
     "twocolumn", "null", "strut", "hrule", "noalign", "FloatBarrier", "allowbreak",
     "printbibliography", "selectlanguage",
   ]);
+
+  // Declarations that change the font for the rest of the current group, e.g. {\large ...}.
+  const SWITCHES = {
+    tiny: "font-size:calc(var(--tex-size, 17px) * 0.5)", scriptsize: "font-size:calc(var(--tex-size, 17px) * 0.667)", footnotesize: "font-size:calc(var(--tex-size, 17px) * 0.833)",
+    small: "font-size:calc(var(--tex-size, 17px) * 0.917)", normalsize: "font-size:calc(var(--tex-size, 17px) * 1)", large: "font-size:calc(var(--tex-size, 17px) * 1.2)", Large: "font-size:calc(var(--tex-size, 17px) * 1.44)",
+    LARGE: "font-size:calc(var(--tex-size, 17px) * 1.728)", huge: "font-size:calc(var(--tex-size, 17px) * 2.074)", Huge: "font-size:calc(var(--tex-size, 17px) * 2.488)",
+    bfseries: "font-weight:bold", bf: "font-weight:bold", mdseries: "font-weight:normal",
+    itshape: "font-style:italic", it: "font-style:italic", em: "font-style:italic", slshape: "font-style:oblique",
+    upshape: "font-style:normal", scshape: "font-variant:small-caps", sc: "font-variant:small-caps",
+    ttfamily: "font-family:'Latin Modern Mono','Courier New',monospace", tt: "font-family:'Latin Modern Mono','Courier New',monospace",
+    normalfont: "font-weight:normal;font-style:normal;font-variant:normal",
+  };
 
   /* ----------------------------- helpers ------------------------------ */
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -187,41 +196,70 @@
     return fnv1a(key, 0x811c9dc5) + fnv1a(key, 0x9747b28c);
   }
 
-  /** First folder named in \graphicspath{{dir/}...}, or "". */
-  function graphicsDir(tex) {
-    const m = /^[^%\n]*\\graphicspath\s*\{\s*\{([^}]*)\}/m.exec(tex || "");
-    if (!m) return "";
-    let d = m[1].trim().replace(/^\.\//, "");
-    return d && !d.endsWith("/") ? d + "/" : d;
+  /** Folders named in \graphicspath{{dir1/}{dir2/}}, in order ([] if none). */
+  function graphicsDirs(tex) {
+    const m = /^[^%\n]*\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}/m.exec(tex || "");
+    if (!m) return [];
+    return [...m[1].matchAll(/\{([^}]*)\}/g)].map((x) => {
+      const d = x[1].trim().replace(/^\.\//, "");
+      return d && !d.endsWith("/") ? d + "/" : d;
+    }).filter(Boolean);
   }
 
-  /** The path (relative to the .tex file) the browser will load for \includegraphics{arg}. */
-  function figurePath(arg, gdir = "") {
-    let p = String(arg).trim().replace(/^\.\//, "");
-    if (/^(https?:|data:|\/)/.test(p)) return p;
-    if (!/\.[a-z0-9]{2,4}$/i.test(p)) p += ".png";
-    p = p.replace(/\.(pdf|eps|ps)$/i, ".png");
-    return gdir + p;
+  /**
+   * Paths (relative to the .tex file) to try for \includegraphics{arg}, most likely first.
+   * Like LaTeX: next to the .tex file and in each \graphicspath folder; without an extension
+   * try .png, .jpg, .jpeg, .svg; PDF/EPS figures are expected as a PNG with the same name.
+   * A path with a folder in it is tried next to the .tex first, a bare name in \graphicspath first.
+   */
+  function figureCandidates(arg, dirs = []) {
+    if (typeof dirs === "string") dirs = dirs ? [dirs] : [];
+    const p = String(arg).trim().replace(/^\.\//, "");
+    if (/^(https?:|data:|\/)/.test(p)) return [p];
+    const names = /\.[a-z0-9]{2,4}$/i.test(p)
+      ? [p.replace(/\.(pdf|eps|ps)$/i, ".png")]
+      : [".png", ".jpg", ".jpeg", ".svg"].map((e) => p + e);
+    const prefixes = p.includes("/") || !dirs.length ? ["", ...dirs] : [...dirs, ""];
+    return [...new Set(prefixes.flatMap((d) => names.map((n) => d + n)))];
   }
+  const figurePath = (arg, dirs) => figureCandidates(arg, dirs)[0];
 
-  /** All figure paths a .tex file references (relative to its folder), in order, no duplicates. */
-  function figures(tex) {
+  /** Figures a .tex file references: [{ path, candidates }] in order, no duplicates. */
+  function figureRefs(tex) {
     const src = String(tex || "").replace(/(^|[^\\])%.*$/gm, "$1");
-    const gdir = graphicsDir(src);
+    const dirs = graphicsDirs(src);
     const out = [];
     const re = /\\includegraphics\*?\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g;
     let m;
     while ((m = re.exec(src))) {
-      const p = figurePath(m[1], gdir);
-      if (!/^(https?:|data:|\/)/.test(p) && !out.includes(p)) out.push(p);
+      const candidates = figureCandidates(m[1], dirs);
+      if (!/^(https?:|data:|\/)/.test(candidates[0]) && !out.some((f) => f.path === candidates[0])) out.push({ path: candidates[0], candidates });
     }
     return out;
+  }
+  const figures = (tex) => figureRefs(tex).map((f) => f.path);
+
+  /* Image helpers used by the rendered HTML (onerror / onload attributes). */
+  // Try the next candidate path when an image fails to load.
+  function nextSrc(img) {
+    const alts = (img.dataset.alt || "").split("|").filter(Boolean);
+    if (!alts.length) { img.onerror = null; img.classList.add("tex-img-missing"); img.alt = "Missing figure: " + (img.dataset.ref || img.alt); return; }
+    img.dataset.alt = alts.slice(1).join("|");
+    const map = (global.LatexRenderer && global.LatexRenderer.mapUrl) || ((x) => x);
+    img.src = map(alts[0]);
+  }
+  // Size like LaTeX: scale=s is s x natural size (1 image pixel = 1bp = 4/3 CSS px); no size = natural size.
+  function imgLoaded(img) {
+    img.classList.remove("tex-img-missing");
+    if (img.dataset.sized) return;
+    const scale = parseFloat(img.dataset.scale || "1");
+    if (!img.style.width && !img.style.height && img.naturalWidth) img.style.width = Math.round(img.naturalWidth * scale * 4 / 3) + "px";
   }
 
   /* ----------------------------- renderer ----------------------------- */
   function render(tex, options = {}) {
     const baseUrl = options.baseUrl || "";
-    const gdir = graphicsDir(String(tex || "").replace(/(^|[^\\])%.*$/gm, "$1"));
+    const gdir = graphicsDirs(String(tex || "").replace(/(^|[^\\])%.*$/gm, "$1"));
     const idPrefix = options.idPrefix || "";
     const stash = [];          // raw HTML restored at the end (math, code)
     const put = (html) => "\u0001" + (stash.push(html) - 1) + "\u0001";
@@ -235,12 +273,29 @@
     const bib = {};            // cite key -> number
     const usedIds = new Set();
     const counters = { s: [0, 0, 0, 0, 0, 0], figure: 0, table: 0, thm: {} };
+    let appendix = false;
+    let titleDone = false;
     let lastAnchor = null;     // most recent numbered thing, for \label
     let macros = "";
     let meta = { title: "", author: "", date: "" };
     const theorems = Object.assign({}, DEFAULT_THEOREMS);
+    // amsthm styles: plain (italic body), definition (upright body), remark (italic head, upright body).
+    const thmStyle = {};
+    ["definition", "example", "exercise", "problem", "assumption", "solution"].forEach((n) => (thmStyle[n] = "definition"));
+    ["remark", "note", "observation"].forEach((n) => (thmStyle[n] = "remark"));
+    const thmCounter = {};   // env -> counter it shares (\newtheorem{lemma}[theorem]{Lemma})
+    const thmWithin = {};    // env -> "section" etc. (\newtheorem{theorem}{Theorem}[section])
+    const thmUnnumbered = new Set();
+    let curThmStyle = "plain";
 
     let src = String(tex || "").replace(/\r\n?/g, "\n");
+
+    // listings frame (\lstset{frame=tb} or per-listing [frame=single]): none | tb | lines | single
+    const lstDefault = (/\\lstset\s*\{[^}]*?\bframe\s*=\s*(\w+)/.exec(src) || [])[1] || "none";
+    const lstFrame = (args) => {
+      const f = (/\bframe\s*=\s*(\w+)/.exec(args || "") || [])[1] || lstDefault;
+      return { single: "single", shadowbox: "single", lines: "tb", tb: "tb", topline: "t", bottomline: "b" }[f] || (/[TBLR]/i.test(f) && f.length <= 4 ? "tb" : "none");
+    };
 
     // 1. Verbatim environments and \verb (before comment stripping).
     src = src.replace(/\\begin\{(verbatim\*?|lstlisting|minted|Verbatim|comment)\}((?:\[[^\]]*\])?(?:\{[^}]*\})?)([\s\S]*?)\\end\{\1\}/g,
@@ -250,7 +305,8 @@
         const lm = /language\s*=\s*([\w+#-]+)/i.exec(args) || /\{([^}]*)\}/.exec(args);
         if (lm) lang = lm[1];
         body = body.replace(/^\n/, "").replace(/\s+$/, "");
-        return "\n\n" + block(put(`<pre class="tex-code"${lang ? ` data-lang="${escAttr(lang)}"` : ""}><code>${esc(body)}</code></pre>`)) + "\n\n";
+        const kind = /^(verbatim\*?|Verbatim)$/.test(env) ? "tex-verbatim" : "tex-lst lst-frame-" + lstFrame(args);
+        return "\n\n" + block(put(`<pre class="tex-code ${kind}"${lang ? ` data-lang="${escAttr(lang)}"` : ""}><code>${esc(body)}</code></pre>`)) + "\n\n";
       });
     src = src.replace(/\\verb\*?([^A-Za-z\s])([\s\S]*?)\1/g, (m, d, body) => put(`<code>${esc(body)}</code>`));
 
@@ -284,7 +340,7 @@
       body = src.slice(bd + 16, ed === -1 ? undefined : ed);
     }
     const scan = src; // macros may be defined anywhere
-    const macroRe = /\\(newcommand|renewcommand|providecommand|DeclareMathOperator\*?|def|newtheorem\*?|title|author|date)\b/g;
+    const macroRe = /\\(newcommand|renewcommand|providecommand|DeclareMathOperator\*?|def|newtheorem\*?|theoremstyle|title|author|date)\b/g;
     let mm;
     while ((mm = macroRe.exec(scan))) {
       const cmd = mm[1];
@@ -316,13 +372,34 @@
         const star = cmd.endsWith("*");
         macros += `\\newcommand{${r.args[0].trim()}}{\\operatorname${star ? "*" : ""}{${r.args[1]}}}\n`;
         macroRe.lastIndex = r.end;
-      } else if (cmd.startsWith("newtheorem")) {
-        const r = readArgs(scan, i, 2, false);
-        if (r.args[0]) theorems[r.args[0].trim()] = r.args[1];
+      } else if (cmd === "theoremstyle") {
+        const r = readArgs(scan, i, 1, false);
+        curThmStyle = r.args[0].trim() || "plain";
         macroRe.lastIndex = r.end;
+      } else if (cmd.startsWith("newtheorem")) {
+        // \newtheorem{name}[shared]{Label}[within]  or  \newtheorem*{name}{Label}
+        let k = skipWs(scan, i);
+        if (scan[k] !== "{") continue;
+        let r = readGroup(scan, k);
+        const name = r[0].trim();
+        k = skipWs(scan, r[1]);
+        let shared = null;
+        if (scan[k] === "[") { r = readGroup(scan, k, "[", "]"); shared = r[0].trim(); k = skipWs(scan, r[1]); }
+        if (scan[k] !== "{") continue;
+        r = readGroup(scan, k);
+        const label = r[0];
+        let end = r[1];
+        const k2 = skipWs(scan, end);
+        if (!shared && scan[k2] === "[") { const w = readGroup(scan, k2, "[", "]"); thmWithin[name] = w[0].trim(); end = w[1]; }
+        theorems[name] = label;
+        thmStyle[name] = curThmStyle === "plain" && thmStyle[name] && !has(DEFAULT_THEOREMS, name) ? "plain" : curThmStyle;
+        if (shared) thmCounter[name] = shared;
+        if (cmd.endsWith("*")) thmUnnumbered.add(name);
+        macroRe.lastIndex = end;
       } else {
         const r = readArgs(scan, i, 1, true);
-        meta[cmd] = r.args[0];
+        const mt = scan.indexOf("\\maketitle");
+        if (mt === -1 || mm.index < mt) { meta[cmd] = r.args[0]; meta[cmd + "Set"] = true; }
         macroRe.lastIndex = r.end;
       }
     }
@@ -370,6 +447,13 @@
       return baseUrl + p;
     }
 
+    // "2.1", or "A.1" after \appendix.
+    function sectionNumber(level) {
+      const parts = counters.s.slice(1, level + 1).map(String);
+      if (appendix && parts.length) parts[0] = String.fromCharCode(64 + Math.max(1, +parts[0]));
+      return parts.join(".");
+    }
+
     function parse(s) {
       let out = "";
       let i = 0;
@@ -413,7 +497,12 @@
       // Single-character commands.
       if (name.length === 1 && !/[A-Za-z]/.test(name)) {
         switch (name) {
-          case "\\": { const k = skipWs(s, j); if (s[k] === "[") j = readGroup(s, k, "[", "]")[1]; return ["<br>", j]; }
+          case "\\": {
+            const k = skipWs(s, j);
+            let extra = "";
+            if (s[k] === "[") { const g = readGroup(s, k, "[", "]"); const len = cssLength(g[0]); if (len && !len.startsWith("-")) extra = `<span class="vspace" style="display:block;height:${len}"></span>`; j = g[1]; }
+            return ["<br>" + extra, j];
+          }
           case "%": case "#": case "_": case "{": case "}": case "$": return [name, j];
           case " ": case "\n": return [" ", j];
           case ",": return ["&thinsp;", j];
@@ -436,7 +525,12 @@
         if (!star && level >= 1 && level <= 3) {
           counters.s[level]++;
           for (let l = level + 1; l < counters.s.length; l++) counters.s[l] = 0;
-          number = counters.s.slice(1, level + 1).join(".");
+          number = sectionNumber(level);
+          // Theorems numbered within this level (or a deeper one) restart.
+          for (const ctr of Object.keys(counters.thm)) {
+            const w = thmWithin[ctr];
+            if (w && has(SECTION_LEVELS, w) && SECTION_LEVELS[w] >= level) counters.thm[ctr] = 0;
+          }
         }
         const id = newId(slugify(titleHtml));
         lastAnchor = { number, id };
@@ -444,6 +538,14 @@
         const tag = "h" + Math.min(6, Math.max(2, level + 1));
         const num = number ? `<span class="sec-num">${number}</span>` : "";
         return [block(`<${tag} id="${id}" class="tex-h tex-l${level}">${num}${titleHtml}</${tag}>`), r.end];
+      }
+
+      if (has(SWITCHES, name)) {
+        // Applies to everything up to the end of the enclosing group / environment.
+        const rest = parse(s.slice(j));
+        const style = SWITCHES[name];
+        const multi = /\n[ \t]*\n|[\u0002\u0003]/.test(rest);
+        return [multi ? block(`<div style="${style}">${blockify(rest)}</div>`) : `<span style="${style}">${rest}</span>`, s.length];
       }
 
       if (has(SYMBOLS, base)) { const k = s[j] === "{" && s[j + 1] === "}" ? j + 2 : j; return [SYMBOLS[base], k]; }
@@ -492,18 +594,47 @@
         }
         case "includegraphics": {
           const r = readArgs(s, j, 1, true);
-          const path = figurePath(unesc(r.args[0]), gdir);
-          let style = "";
-          const w = r.opt && /width\s*=\s*([\d.]+)\s*\\(textwidth|linewidth|columnwidth)/.exec(r.opt);
-          if (w) style = ` style="width:${Math.min(100, parseFloat(w[1]) * 100)}%"`;
-          return [`<img class="tex-img" src="${escAttr(resolveUrl(path))}" alt="${escAttr(path.split("/").pop())}" loading="lazy"${style}>`, r.end];
+          const ref = unesc(r.args[0]).trim();
+          const [first, ...alts] = figureCandidates(ref, gdir).map(resolveUrl);
+          const opt = r.opt || "";
+          let style = "", sized = false, scale = "";
+          const rel = /(?:^|,)\s*(width|height)\s*=\s*([\d.]*)\s*\\(textwidth|linewidth|columnwidth|textheight)/.exec(opt);
+          const abs = /(?:^|,)\s*(width|height)\s*=\s*([\d.]+)\s*(cm|mm|in|pt|bp|em|ex|px)\b/.exec(opt);
+          const sc = /(?:^|,)\s*scale\s*=\s*([\d.]+)/.exec(opt);
+          if (rel && rel[1] === "width") { style = `width:${(parseFloat(rel[2] || "1") * 100).toFixed(2)}%`; sized = true; }
+          else if (rel) { style = `height:${(parseFloat(rel[2] || "1") * 70).toFixed(1)}vh`; sized = true; }
+          else if (abs) { style = `${abs[1]}:${abs[2]}${abs[3] === "bp" ? "pt" : abs[3]}`; sized = true; }
+          else if (sc) scale = sc[1];
+          return [`<img class="tex-img" src="${escAttr(first)}" alt="${escAttr(ref.split("/").pop())}" data-ref="${escAttr(ref)}"` +
+            (alts.length ? ` data-alt="${escAttr(alts.join("|"))}"` : "") + (sized ? ' data-sized="1"' : "") + (scale ? ` data-scale="${scale}"` : "") +
+            (style ? ` style="${style}"` : "") + ` onerror="LatexRenderer.nextSrc(this)" onload="LatexRenderer.imgLoaded(this)">`, r.end];
         }
         case "caption": {
           const r = readArgs(s, j, 1, true);
           return ["\u0005CAPTION:" + parse(r.args[0]) + "\u0005", r.end];
         }
         case "item": { const r = readArgs(s, j, 0, true); return ["", r.end]; } // handled by lists
-        case "maketitle": return [block(titleBlock()), j];
+        case "maketitle": titleDone = true; return [block(titleBlock()), j];
+        case "title": case "author": case "date": {
+          // Before \maketitle these only store the title; after it LaTeX prints the argument as text.
+          const r = readArgs(s, j, 1, false);
+          return [titleDone ? parse(r.args[0]).replace(/\\and\b/g, ", ") : "", r.end];
+        }
+        case "appendix": appendix = true; counters.s[1] = 0; return ["", j];
+        case "noindent": return ["\u0006", j];
+        case "smallskip": return [block('<div class="vspace" style="height:3pt"></div>'), j];
+        case "medskip": return [block('<div class="vspace" style="height:6pt"></div>'), j];
+        case "bigskip": return [block('<div class="vspace" style="height:12pt"></div>'), j];
+        case "vspace": {
+          const r = readArgs(s, j, 1, false);
+          const len = cssLength(r.args[0]);
+          return [len ? `<span class="vspace" style="display:block;${len.startsWith("-") ? "margin-top:" + len : "height:" + len}"></span>` : "", r.end];
+        }
+        case "hspace": {
+          const r = readArgs(s, j, 1, false);
+          const len = cssLength(r.args[0]);
+          return [len && !len.startsWith("-") ? `<span class="hspace" style="display:inline-block;width:${len}"></span>` : "", r.end];
+        }
         case "today": return [new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }), j];
         case "thanks": { const r = readArgs(s, j, 1, false); return ["", r.end]; }
         case "bibitem": { const r = readArgs(s, j, 1, true); return ["", r.end]; }
@@ -518,19 +649,32 @@
       }
     }
 
+    // LaTeX length -> CSS length ("" if not understood).
+    function cssLength(x) {
+      const m = /^\s*(-?[\d.]+)\s*(cm|mm|in|pt|bp|pc|em|ex|px)\s*$/.exec(unesc(x || ""));
+      if (m) return m[1] + (m[2] === "bp" ? "pt" : m[2]);
+      const f = /^\s*(-?[\d.]*)\s*\\(textwidth|linewidth|columnwidth)\s*$/.exec(unesc(x || ""));
+      return f ? (parseFloat(f[1] || "1") * 100).toFixed(1) + "%" : "";
+    }
+
     function unesc(s) { return s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\\([_%#&$])/g, "$1"); }
 
+    // Paragraphs: a blank line starts a new (indented) paragraph; text that continues a
+    // paragraph after display math, a list, etc. or follows \noindent is not indented.
     function blockify(html, tight = false) {
       const paras = [];
       html.split(/\n[ \t]*\n/).forEach((chunk) => {
         const parts = chunk.split(/\u0002([\s\S]*?)\u0003/);
         parts.forEach((part, k) => {
           if (k % 2 === 1) paras.push({ b: true, h: part });
-          else if (part.trim()) paras.push({ b: false, h: part.trim() });
+          else if (part.replace(/\u0006/g, "").trim()) {
+            const noindent = k > 0 || /^\s*\u0006/.test(part);
+            paras.push({ b: false, h: part.replace(/\u0006/g, "").trim(), noindent });
+          }
         });
       });
       if (tight && paras.length === 1 && !paras[0].b) return paras[0].h;
-      return paras.map((p) => (p.b ? p.h : `<p>${p.h}</p>`)).join("\n");
+      return paras.map((p) => (p.b ? p.h : `<p${p.noindent ? ' class="noindent"' : ""}>${p.h}</p>`)).join("\n");
     }
 
     function list(tag, inner, cls = "") {
@@ -546,23 +690,73 @@
       return block(`<${tag}${cls ? ` class="${cls}"` : ""}>${lis.join("")}</${tag}>`);
     }
 
+    // Column spec "|l|c|p{3cm}|" -> [{ align, left, right }].
+    function parseSpec(spec) {
+      const cols = [];
+      let bars = 0;
+      for (let i = 0; i < spec.length; i++) {
+        const c = spec[i];
+        if (c === "|") { if (cols.length) cols[cols.length - 1].right++; else bars++; continue; }
+        if (c === "@" || c === "!" || c === ">" || c === "<") { const k = spec.indexOf("{", i); if (k !== -1) i = readGroup(spec, k)[1] - 1; continue; }
+        if (c === "*") { // *{3}{c}
+          const a = readGroup(spec, spec.indexOf("{", i)); const b = readGroup(spec, spec.indexOf("{", a[1]));
+          const sub = parseSpec(b[0]);
+          for (let n = 0; n < (+a[0] || 1); n++) sub.forEach((x) => cols.push({ ...x }));
+          i = b[1] - 1; continue;
+        }
+        if (/[lcrXpmbSL CR]/.test(c) && c !== " ") {
+          const col = { align: { c: "center", r: "right", C: "center", R: "right" }[c] || "left", left: bars, right: 0, width: "" };
+          bars = 0;
+          if (/[pmb]/.test(c) && spec[i + 1] === "{") { const g = readGroup(spec, i + 1); col.width = cssLength(esc(g[0])); i = g[1] - 1; }
+          cols.push(col);
+        }
+      }
+      return cols;
+    }
+
     function table(spec, inner) {
-      inner = inner.replace(/\\(hline|toprule|midrule|bottomrule|endhead|endfirsthead|endfoot|endlastfoot)\b/g, "")
-        .replace(/\\cline\{[^}]*\}|\\cmidrule(\([^)]*\))?\{[^}]*\}/g, "");
-      const rows = splitTop(inner, /\\\\(\[[^\]]*\])?/g).filter((r) => r.trim());
-      const aligns = (spec.match(/[lcrpmbX]/g) || []).map((a) => ({ l: "left", c: "center", r: "right" }[a] || "left"));
-      const trs = rows.map((row, ri) => {
-        const cells = splitTop(row, /&amp;/g);
+      const cols = parseSpec(spec);
+      // Rules before / after rows: \hline (thin), booktabs \toprule / \bottomrule (thick), \midrule (thin).
+      const RULE = /^\s*\\(hline|toprule|midrule|bottomrule|cline\{[^}]*\}|cmidrule(?:\([^)]*\))?\{[^}]*\}|specialrule\{[^}]*\}\{[^}]*\}\{[^}]*\})\s*/;
+      const raw = splitTop(inner.replace(/\\(endhead|endfirsthead|endfoot|endlastfoot)\b/g, ""), /\\\\(\[[^\]]*\])?/g);
+      const rows = [];
+      raw.forEach((r) => {
+        let rules = [];
+        let m;
+        while ((m = RULE.exec(r))) { rules.push(m[1].replace(/\{.*$|\(.*$/, "")); r = r.slice(m[0].length); }
+        if (r.trim()) rows.push({ text: r, above: rules });
+        else if (rows.length) rows[rows.length - 1].below = rules;
+        else rows.push({ text: null, above: rules });
+      });
+      const ruleCss = (list, side) => {
+        const r = list.filter((x) => x !== "cline" && x !== "cmidrule");
+        if (!r.length) return "";
+        const thick = r.some((x) => x === "toprule" || x === "bottomrule" || x === "specialrule");
+        return `border-${side}:${r.length > 1 ? "3px double" : (thick ? "1.6px" : "0.8px") + " solid"} #000;`;
+      };
+      let pending = [];
+      const trs = [];
+      rows.forEach((row) => {
+        if (row.text == null) { pending = row.above; return; }
+        const above = [...pending, ...row.above];
+        pending = [];
+        const cells = splitTop(row.text, /&amp;/g);
         let col = 0;
         const tds = cells.map((cell) => {
-          let span = 1, txt = cell.trim(), al = aligns[col] || "left";
+          let span = 1, txt = cell.trim();
+          let c = cols[col] || { align: "left", left: 0, right: 0 };
           const mc = /^\\multicolumn\s*\{(\d+)\}\s*\{([^}]*)\}\s*\{([\s\S]*)\}$/.exec(txt);
-          if (mc) { span = +mc[1]; txt = mc[3]; al = { l: "left", c: "center", r: "right" }[(mc[2].match(/[lcr]/) || ["l"])[0]]; }
+          if (mc) { span = +mc[1]; txt = mc[3]; c = parseSpec(mc[2])[0] || c; c = { ...c, left: col === 0 ? c.left : 0 }; }
+          txt = txt.replace(/^\\multirow\s*\{[^}]*\}\s*\{[^}]*\}\s*\{([\s\S]*)\}$/, "$1");
+          const last = cols[col + span - 1] || c;
+          const style = `text-align:${c.align};` + (c.width ? `width:${c.width};` : "") +
+            (c.left ? `border-left:${c.left > 1 ? "3px double" : "0.8px solid"} #000;` : "") +
+            (last.right ? `border-right:${last.right > 1 ? "3px double" : "0.8px solid"} #000;` : "") +
+            ruleCss(above, "top") + (row.below ? ruleCss(row.below, "bottom") : "");
           col += span;
-          const t = ri === 0 && /\\textbf/.test(row) ? "th" : "td";
-          return `<${t}${span > 1 ? ` colspan="${span}"` : ""} style="text-align:${al}">${parse(txt)}</${t}>`;
+          return `<td${span > 1 ? ` colspan="${span}"` : ""} style="${style}">${parse(txt)}</td>`;
         });
-        return `<tr>${tds.join("")}</tr>`;
+        trs.push(`<tr>${tds.join("")}</tr>`);
       });
       return `<div class="table-wrap"><table class="tex-table">${trs.join("")}</table></div>`;
     }
@@ -593,9 +787,10 @@
           counters.figure++;
           const id = newId("fig-" + counters.figure);
           lastAnchor = { number: String(counters.figure), id };
-          const { html, caption } = withCaption(parse(rest));
+          let { html, caption } = withCaption(parse(rest));
+          html = html.replace(/(<img[^>]*>)\s+(?=<img)/g, "$1");
           lastAnchor = before;
-          return block(`<figure class="tex-figure" id="${id}">${blockify(html)}${caption ? `<figcaption><strong>Figure ${counters.figure}.</strong> ${caption}</figcaption>` : ""}</figure>`);
+          return block(`<figure class="tex-figure" id="${id}">${blockify(html)}${caption ? `<figcaption>Figure ${counters.figure}: ${caption}</figcaption>` : ""}</figure>`);
         }
         case "subfigure": case "minipage": {
           const r = readArgs(inner, 0, 1, true);
@@ -610,7 +805,7 @@
           lastAnchor = { number: String(counters.table), id };
           const { html, caption } = withCaption(parse(rest));
           lastAnchor = before;
-          return block(`<figure class="tex-figure tex-tablefig" id="${id}">${caption ? `<figcaption><strong>Table ${counters.table}.</strong> ${caption}</figcaption>` : ""}${blockify(html)}</figure>`);
+          return block(`<figure class="tex-figure tex-tablefig" id="${id}">${caption ? `<figcaption>Table ${counters.table}: ${caption}</figcaption>` : ""}${blockify(html)}</figure>`);
         }
         case "tabular": case "tabularx": case "tabulary": case "longtable": case "array": {
           let r = readArgs(inner, 0, base === "tabularx" || base === "tabulary" ? 2 : 1, true);
@@ -636,18 +831,23 @@
           if (has(theorems, base)) {
             const r = readArgs(inner, 0, 0, true);
             const isProof = base === "proof";
+            const style = isProof ? "proof" : thmStyle[base] || "plain";
             let num = "";
-            if (!isProof && !env.endsWith("*")) {
-              counters.thm[base] = (counters.thm[base] || 0) + 1;
-              num = " " + counters.thm[base];
+            if (!isProof && !env.endsWith("*") && !thmUnnumbered.has(base)) {
+              const ctr = thmCounter[base] || base;
+              counters.thm[ctr] = (counters.thm[ctr] || 0) + 1;
+              const within = thmWithin[ctr] || thmWithin[base];
+              const lvl = within && has(SECTION_LEVELS, within) ? SECTION_LEVELS[within] : 0;
+              num = (lvl >= 1 ? sectionNumber(lvl) + "." : "") + counters.thm[ctr];
             }
-            const id = newId(base + (num ? "-" + num.trim() : ""));
+            const id = newId(base + (num ? "-" + num : ""));
             const before = lastAnchor;
-            lastAnchor = { number: num.trim(), id };
+            lastAnchor = { number: num, id };
             const content = blockify(parse(inner.slice(r.end)));
             lastAnchor = before;
-            const head = `<span class="thm-name">${esc(theorems[base])}${num}</span>${r.opt ? ` <span class="thm-opt">(${parse(r.opt)})</span>` : ""}${isProof ? "" : "."}`;
-            return block(`<div class="tex-thm tex-${base}" id="${id}"><div class="thm-head">${head}</div>${content}${isProof ? '<span class="qed">∎</span>' : ""}</div>`);
+            const name = isProof ? (r.opt ? parse(r.opt) : "Proof") : esc(theorems[base]) + (num ? " " + num : "");
+            const head = `<span class="thm-name">${name}</span>${!isProof && r.opt ? ` <span class="thm-opt">(${parse(r.opt)})</span>` : ""}.`;
+            return block(`<div class="tex-thm tex-${base} thm-${style}" id="${id}"><span class="thm-head">${head}</span> ${content}${isProof ? '<span class="qed">∎</span>' : ""}</div>`);
           }
           return block(`<div class="tex-env tex-env-${escAttr(base)}">${blockify(parse(inner))}</div>`);
         }
@@ -657,7 +857,9 @@
     function titleBlock() {
       if (!meta.title && !meta.author) return "";
       const author = meta.author ? parse(esc(meta.author).replace(/\\and\b/g, ", ")) : "";
-      return `<header class="tex-title"><h1>${parse(esc(meta.title))}</h1>${author ? `<div class="tex-author">${author}</div>` : ""}${meta.date ? `<div class="tex-date">${parse(esc(meta.date))}</div>` : ""}</header>`;
+      // LaTeX prints today's date when \date was never given.
+      const date = meta.dateSet ? parse(esc(meta.date)) : new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+      return `<header class="tex-title"><h1>${parse(esc(meta.title))}</h1>${author ? `<div class="tex-author">${author}</div>` : ""}${date ? `<div class="tex-date">${date}</div>` : ""}</header>`;
     }
 
     function restoreInline(h) {
@@ -671,7 +873,7 @@
     }
     // Restore stashed content (twice: stashes can nest).
     for (let pass = 0; pass < 3 && /\u0001\d+\u0001/.test(html); pass++) html = restoreInline(html);
-    html = html.replace(/[\u0002\u0003]/g, "");
+    html = html.replace(/[\u0002\u0003\u0006]/g, "");
     html = html.replace(/\u0004REF:([^\u0004]*)\u0004/g, (m, key) => {
       const l = labels[key] || eqLabels[key];
       if (l) return `<a href="#${escAttr(l.id)}" class="tex-ref">${(l.number || "↗").replace(/^\((.*)\)$/, "$1")}</a>`;
@@ -722,5 +924,5 @@
     return { title: doc.title, parts: out.map((p) => ({ ...p, text: p.text.replace(/\s+/g, " ").trim() })) };
   }
 
-  global.LatexRenderer = { render, textBySection, slugify, figures };
+  global.LatexRenderer = { render, textBySection, slugify, figures, figureRefs, nextSrc, imgLoaded, mapUrl: null };
 })(typeof window !== "undefined" ? window : globalThis);
